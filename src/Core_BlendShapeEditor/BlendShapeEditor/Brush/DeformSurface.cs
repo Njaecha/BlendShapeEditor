@@ -12,9 +12,10 @@ namespace BlendShapeEditor
 		public List<int>[] Adjacency { get; private set; }
 
 		public void Bind(EditSession session, DeformLayer layer, Vector3[] normals, List<int>[] adjacency,
-			WeldGroups weldGroups)
+			WeldGroups weldGroups, EditRegion region = null)
 		{
 			_session = session;
+			_region = region;
 			_vertices = session?.Positions;
 			_normals = normals;
 			_layer = layer;
@@ -54,7 +55,8 @@ namespace BlendShapeEditor
 
 		/// Converts each world displacement to its vertex's bind space and adds it to the active layer.
 		/// Welded vertices get their group's average displacement first, so they move as one point even
-		/// when a tool (e.g. Smooth) computed slightly different values for each member.
+		/// when a tool (e.g. Smooth) computed slightly different values for each member. Vertices outside the
+		/// edit region (everything but the selection, while one exists) are left untouched.
 		public void ApplyDisplacements(Dictionary<int, Vector3> worldDisplacements)
 		{
 			if (_layer == null || _session == null || worldDisplacements == null || worldDisplacements.Count == 0)
@@ -68,6 +70,8 @@ namespace BlendShapeEditor
 			{
 				int vertexIndex = pair.Key;
 				if (vertexIndex < 0 || vertexIndex >= deltas.Length)
+					continue;
+				if (_region != null && !_region.Contains(vertexIndex))
 					continue;
 				_session.WorldDeltaToBindDelta(vertexIndex, pair.Value, out Vector3 bindDelta);
 				deltas[vertexIndex] += bindDelta;
@@ -103,6 +107,7 @@ namespace BlendShapeEditor
 		private Vector3[] _normals;
 		private DeformLayer _layer;
 		private WeldGroups _weldGroups;
+		private EditRegion _region;
 		private Matrix4x4 _localToWorld;
 		private readonly Dictionary<int, Vector3> _weldScratch = new Dictionary<int, Vector3>();
 	}
