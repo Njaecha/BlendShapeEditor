@@ -39,9 +39,31 @@
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Hooks.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\i18n\i18nKeyAttribute.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\MeshHelper.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\BscRecordMigrator.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\EdgeKey.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\FaceSelection.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\ITopologyOwner.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\LayerRemapper.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\MeshAdapter.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\MeshData.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\RendererMesh.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\SubdividedMeshes.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\Subdivider.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\SubdivisionPipeline.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\SubdivisionPlan.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\SubdivisionRecord.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\SubdivisionResult.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\SubdivisionWorkflow.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\TopologyHooks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\TopologyLimits.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\TopologyReplay.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\TopologySerializer.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\VertexBlend.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\EditPart.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\EditSession.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\MirrorPlane.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\EditRegion.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\VertexBuffers.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\ShapeDeformer.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\BlendShapeEditorPlugin.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\SpatialHashGrid.cs" />
@@ -67,6 +89,15 @@
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\StudioUndoBridge.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\UndoContext.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\UndoStack.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\SelectionUndoEntry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\FaceSelector.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\SubdivisionBudget.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\SubdivisionPreview.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Topology\WeldMap.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Enums\MeshToolRequest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\MeshToolsStatus.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\MeshToolsPanel.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\ShapePaintOverlay.MeshTools.cs" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)BlendShapeEditor\i18n\English.json" />
