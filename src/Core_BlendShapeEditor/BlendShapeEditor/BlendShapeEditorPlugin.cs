@@ -33,6 +33,13 @@ namespace BlendShapeEditor
         public static BlendShapeEditorPlugin Instance;
 
         public static ConfigEntry<bool> ShowDebuggingControls { get; private set; }
+#if KKS
+        public static ConfigEntry<int> MaxSubdividedVertices { get; private set; }
+#endif
+
+        /// False if the BlendshapeCreator hook could not be installed. Subdividing without it would leave saved
+        /// blendshapes unable to load, so the feature stays off.
+        internal static bool TopologyHooksInstalled { get; private set; }
         
         public static ConfigEntry<float> DefaultBrushRadius { get; private set; }
         public static ConfigEntry<float> BrushRadiusScrollMod { get; private set; }
@@ -126,6 +133,13 @@ namespace BlendShapeEditor
 
             ShowDebuggingControls = Config.Bind("Debug", "Show", false,
                 "Shows extra controls and buttons for debugging and diagnostics purposes.");
+#if KKS
+            MaxSubdividedVertices = Config.Bind("Mesh", "Max subdivided vertices", Topology.TopologyLimits.DefaultKksVertexCeiling,
+                new ConfigDescription(
+                    "Largest vertex count a subdivision may produce. Every blendshape saved on the mesh grows with it, " +
+                    "and so do card size and sculpting cost.",
+                    new AcceptableValueRange<int>(10000, 1000000)));
+#endif
             
             #region Colors
 
@@ -352,6 +366,16 @@ namespace BlendShapeEditor
 
             i18n.SetLanguage(UILanguage.Value);
             UILanguage.SettingChanged += (s, e) => i18n.SetLanguage(UILanguage.Value);
+
+            try
+            {
+                Harmony.CreateAndPatchAll(typeof(Topology.TopologyHooks), GUID);
+                TopologyHooksInstalled = true;
+            }
+            catch (Exception exception)
+            {
+                Logger.LogError("Mesh subdivision is disabled because BlendshapeCreator could not be hooked: " + exception.Message);
+            }
 
             try
             {

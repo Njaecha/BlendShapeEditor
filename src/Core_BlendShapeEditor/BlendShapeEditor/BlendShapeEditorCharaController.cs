@@ -1,5 +1,8 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using BlendShapeEditor.Topology;
+using ExtensibleSaveFormat;
 using KKAPI;
 using KKAPI.Chara;
 using UnityEngine;
@@ -7,8 +10,13 @@ using Object = UnityEngine.Object;
 
 namespace BlendShapeEditor
 {
-	public class BlendShapeEditorCharaController : CharaCustomFunctionController
+	public class BlendShapeEditorCharaController : CharaCustomFunctionController, ITopologyOwner
 	{
+		private const string SubdivisionDataKey = "subdivisions";
+		private const int SubdivisionDataVersion = 1;
+
+		public SubdivisionData Subdivisions { get; private set; } = new SubdivisionData();
+
 		private readonly Dictionary<string, DeformData> _sessionData = new Dictionary<string, DeformData>();
 
 		public Transform RootTransform
@@ -57,13 +65,67 @@ namespace BlendShapeEditor
 
 		public List<Renderer> GetAllRenderers() => CollectCharacterRenderers(ChaControl, RootTransform);
 
+		public bool CanSubdivide(Renderer renderer, out string reason)
+		{
+			reason = null;
+			if (!BlendShapeEditorPlugin.TopologyHooksInstalled)
+			{
+				reason = "Subdivision is disabled because BlendshapeCreator could not be hooked.";
+				return false;
+			}
+			ChaControl chara = ChaControl;
+			if (chara && (IsUnder(renderer, chara.objBody) || IsUnder(renderer, chara.objHead)))
+				return true;
+			reason = "Only the body and head of a character can be subdivided.";
+			return false;
+		}
+
+		public int RemapLayers(string rendererPath, SubdivisionResult result)
+		{
+			return LayerRemapper.Remap(_sessionData, rendererPath, result);
+		}
+
 		protected override void OnReload(GameMode currentGameMode, bool maintainState)
 		{
 			if (!maintainState)
 				_sessionData.Clear();
+
+			Subdivisions = LoadSubdivisions();
+			if (!Subdivisions.IsEmpty)
+				StartCoroutine(ReplaySubdivisionsNextFrame());
 		}
 
-		protected override void OnCardBeingSaved(GameMode currentGameMode) { }
+		protected override void OnCardBeingSaved(GameMode currentGameMode)
+		{
+			if (Subdivisions.IsEmpty)
+			{
+				SetExtendedData(null);
+				return;
+			}
+			var saved = new PluginData { version = SubdivisionDataVersion };
+			saved.data[SubdivisionDataKey] = TopologySerializer.Write(Subdivisions);
+			SetExtendedData(saved);
+		}
+
+		private SubdivisionData LoadSubdivisions()
+		{
+			PluginData saved = GetExtendedData();
+			if (saved != null && saved.data.TryGetValue(SubdivisionDataKey, out object bytes))
+				return TopologySerializer.Read(bytes as byte[]) ?? new SubdivisionData();
+			return new SubdivisionData();
+		}
+
+		/// BlendshapeCreator replays through its own hook as well; this covers characters with no saved shapes.
+		private IEnumerator ReplaySubdivisionsNextFrame()
+		{
+			yield return null;
+			TopologyReplay.Run(RootTransform, Subdivisions);
+		}
+
+		private static bool IsUnder(Renderer renderer, GameObject part)
+		{
+			return part && renderer.transform.IsChildOf(part.transform);
+		}
 
 		public static string GetRelativePath(Transform root, Transform target)
 		{

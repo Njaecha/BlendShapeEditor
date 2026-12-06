@@ -10,6 +10,19 @@ namespace BlendShapeEditor
 	/// Integration with ShalltyB's BlendshapeCreator plugin.
 	public static class BlendShapeCreatorBridge
 	{
+		/// BlendshapeCreator's saved shapes for the character or studio item rooted at `root`, if it has any.
+		internal static BSC.OCIBlendShapeData GetBlendShapeData(Transform root)
+		{
+			CharacterController character = root.GetComponent<CharacterController>();
+			if (character)
+				return character.CharaBlendShapesData;
+
+			foreach (KeyValuePair<ObjectCtrlInfo, BSC.OCIBlendShapeData> item in BSC.ociBlendShapesData)
+				if (item.Key != null && item.Key.guideObject && item.Key.guideObject.transformTarget == root)
+					return item.Value;
+			return null;
+		}
+
 		// Studio: register a baked blendshape with an OCIItem's BSC data store
 		public static void RegisterBlendShapeStudio(ObjectCtrlInfo oci, SkinnedMeshRenderer renderer, string shapeName,
 			Vector3[] deltaVerts, Vector3[] deltaNormals, float weight)

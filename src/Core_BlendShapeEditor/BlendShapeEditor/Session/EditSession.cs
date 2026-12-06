@@ -28,6 +28,9 @@ namespace BlendShapeEditor
 		public SpatialHashGrid Grid => _grid;
 		public HashSet<int> SelectedVertices => _selectedVertices;
 
+		/// What brush tools may change: the selection while there is one, otherwise the whole mesh.
+		public EditRegion Region { get; } = new EditRegion();
+
 		/// Combined bind-pose topology (triangles offset into global indices) and the matching bind-pose
 		/// positions, used to build adjacency. RestPositions is null if any part's mesh isn't readable, so
 		/// adjacency skips position-based linking rather than treating every vertex as coincident.
@@ -70,16 +73,24 @@ namespace BlendShapeEditor
 			for (var p = 0; p < _parts.Count; p++)
 				for (var i = 0; i < _parts[p].VertexCount; i++)
 					PartIndexOfVertex[_parts[p].Offset + i] = p;
+			Region.Reset(VertexCount);
 			BuildRestTopology();
 			RebuildCombined();
 		}
 
 		public void RefreshFromDisplayMeshes()
 		{
+			var changed = false;
 			foreach (EditPart part in _parts)
-				part.RefreshFromDisplayMesh();
-			RebuildCombined();
+				changed |= part.RefreshFromDisplayMesh();
+
+			// A lone part in the session's own space is copied into the combined arrays verbatim, so only its
+			// vertices can change the result. With several parts the transforms between them can move too.
+			if (changed || _positions == null || !CombinedDependsOnVerticesOnly)
+				RebuildCombined();
 		}
+
+		private bool CombinedDependsOnVerticesOnly => _parts.Count == 1 && _parts[0].Transform == Space;
 
 		public void RefreshByBaking()
 		{
@@ -176,6 +187,81 @@ namespace BlendShapeEditor
 			};
 		}
 
+		public BrushResult BrushSelectProjected(Ray worldRay)
+		{
+			if (_grid == null || _positions == null || !Space)
+				return null;
+
+			Vector3 origin = Space.InverseTransformPoint(worldRay.origin);
+			Vector3 dir = Space.InverseTransformDirection(worldRay.direction).normalized;
+			float localRadius = Space.InverseTransformVector(new Vector3(Radius, 0, 0)).magnitude;
+			float radiusSq = localRadius * localRadius;
+			float strength = Strength;
+			var affected = new Dictionary<int, float>();
+			float alongSum = 0f;
+			float depthSum = 0f;
+			float weightSum = 0f;
+			for (int i = 0; i < _positions.Length; i++)
+			{
+				Vector3 toVertex = _positions[i] - origin;
+				float along = Vector3.Dot(toVertex, dir);
+				if (along <= 0f)
+					continue;
+				float distSq = (toVertex - dir * along).sqrMagnitude;
+				if (distSq > radiusSq)
+					continue;
+				float falloff = CalculateFalloff(Mathf.Sqrt(distSq) / localRadius);
+				affected[i] = falloff * strength;
+				alongSum += along;
+				depthSum += along * falloff;
+				weightSum += falloff;
+			}
+			if (affected.Count == 0)
+				return null;
+
+			Vector3 hitPoint;
+			Vector3 hitNormal;
+			if (RaycastNearest(worldRay, out RaycastHit hit))
+			{
+				hitPoint = hit.point;
+				hitNormal = hit.normal;
+			}
+			else
+			{
+				float depth = weightSum > 0.0001f ? depthSum / weightSum : alongSum / affected.Count;
+				hitPoint = Space.TransformPoint(origin + dir * depth);
+				hitNormal = -worldRay.direction.normalized;
+			}
+
+			return new BrushResult
+			{
+				HitPoint = hitPoint,
+				HitNormal = hitNormal,
+				AffectedVertices = affected
+			};
+		}
+
+		public bool AnyVertexInProjectedRadius(Ray worldRay)
+		{
+			if (_grid == null || _positions == null || !Space)
+				return false;
+
+			Vector3 origin = Space.InverseTransformPoint(worldRay.origin);
+			Vector3 dir = Space.InverseTransformDirection(worldRay.direction).normalized;
+			float localRadius = Space.InverseTransformVector(new Vector3(Radius, 0, 0)).magnitude;
+			float radiusSq = localRadius * localRadius;
+			for (int i = 0; i < _positions.Length; i++)
+			{
+				Vector3 toVertex = _positions[i] - origin;
+				float along = Vector3.Dot(toVertex, dir);
+				if (along <= 0f)
+					continue;
+				if ((toVertex - dir * along).sqrMagnitude <= radiusSq)
+					return true;
+			}
+			return false;
+		}
+
 		public void SelectBox(Camera cam, Rect screenRect, bool additive, bool[] vertexVisible = null)
 		{
 			if (_positions == null || !Space)
@@ -250,6 +336,7 @@ namespace BlendShapeEditor
 			RestPositions = null;
 			PartIndexOfVertex = null;
 			_selectedVertices.Clear();
+			Region.Reset(0);
 		}
 
 		private bool RaycastNearest(Ray ray, out RaycastHit best)
