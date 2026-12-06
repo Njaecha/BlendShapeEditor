@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace BlendShapeEditor
@@ -61,16 +62,25 @@ namespace BlendShapeEditor
 			return _collider && _collider.Raycast(ray, out hit, 1000f);
 		}
 
-		/// Live path: copy the deformer's display mesh (already includes all layer deltas).
-		public void RefreshFromDisplayMesh()
+		/// Live path: bring the picking mesh up to date with the deformer's display mesh (which already includes all
+		/// layer deltas). Returns whether anything changed. A display mesh that is unchanged costs one read and
+		/// one comparison, and above all does not re-cook the collider, which is the expensive part. Normals are
+		/// left as the initial bake gave them: they were never refreshed on this path.
+		public bool RefreshFromDisplayMesh()
 		{
 			if (!_collider || !HasLiveDisplayMesh)
-				return;
-			_bakedMesh.vertices = Deformer.DisplayMesh.vertices;
+				return false;
+
+			Deformer.DisplayMesh.GetVertices(_displayVertices);
+			if (!VertexBuffers.Update(_displayVertices, ref _localVertices))
+				return false;
+
+			_bakedMesh.SetVertices(_displayVertices);
 			_bakedMesh.RecalculateBounds();
+			// Assigning the mesh again is what makes the physics engine rebuild the collision shape.
 			_collider.sharedMesh = null;
 			_collider.sharedMesh = _bakedMesh;
-			ReadBack();
+			return true;
 		}
 
 		/// Fallback path when there is no live display mesh: re-bake the SMR in its current pose.
@@ -104,7 +114,8 @@ namespace BlendShapeEditor
 
 		private void ReadBack()
 		{
-			_localVertices = _bakedMesh.vertices;
+			_bakedMesh.GetVertices(_displayVertices);
+			VertexBuffers.CopyInto(_displayVertices, ref _localVertices);
 			_localNormals = _bakedMesh.normals;
 		}
 
@@ -148,6 +159,7 @@ namespace BlendShapeEditor
 		private Mesh _bakedMesh;
 		private Vector3[] _localVertices;
 		private Vector3[] _localNormals;
+		private readonly List<Vector3> _displayVertices = new List<Vector3>();
 		private const int KkseColliderLayer = 29;
 		private static bool _layerIsolated;
 	}
