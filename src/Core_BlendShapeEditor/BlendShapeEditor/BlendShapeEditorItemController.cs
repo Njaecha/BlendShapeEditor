@@ -1,15 +1,45 @@
+using System.Collections;
 using System.Collections.Generic;
+using BlendShapeEditor.Topology;
 using Studio;
 using UnityEngine;
 
 namespace BlendShapeEditor
 {
-	public class BlendShapeEditorItemController : MonoBehaviour
+	public class BlendShapeEditorItemController : MonoBehaviour, ITopologyOwner
 	{
 		private readonly Dictionary<string, DeformData> _deformDataMap = new Dictionary<string, DeformData>();
 		public OCIItem ItemCtrlInfo { get; internal set; }
 
 		public Transform RootTransform => transform;
+
+		public SubdivisionData Subdivisions { get; internal set; } = new SubdivisionData();
+
+		public bool CanSubdivide(Renderer renderer, out string reason)
+		{
+			reason = BlendShapeEditorPlugin.TopologyHooksInstalled
+				? null
+				: "Subdivision is disabled because BlendshapeCreator could not be hooked.";
+			return reason == null;
+		}
+
+		public int RemapLayers(string rendererPath, SubdivisionResult result)
+		{
+			return LayerRemapper.Remap(_deformDataMap, rendererPath, result);
+		}
+
+		/// Replays after the item has finished loading. BlendshapeCreator's own reload hook covers items that
+		/// have saved shapes; this covers the rest.
+		public void ReplaySubdivisionsNextFrame()
+		{
+			StartCoroutine(ReplayRoutine());
+		}
+
+		private IEnumerator ReplayRoutine()
+		{
+			yield return null;
+			TopologyReplay.Run(RootTransform, Subdivisions);
+		}
 
 		public DeformData GetOrCreateDeformData(Renderer renderer)
 		{
