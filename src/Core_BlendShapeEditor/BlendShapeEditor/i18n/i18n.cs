@@ -44,6 +44,36 @@ namespace BlendShapeEditor
         public static string BrushMode;
         public static string GizmoMode;
 
+        // Mesh density, mask and subdivision
+        public static string MeshToolsHeader;
+        public static string MeshToolsTooltip;
+        public static string VertexBudgetTooltip;
+        public static string MaskTool;
+        public static string MaskToolTooltip;
+        public static string MaskBrushTooltip;
+        public static string SelectionInvert;
+        public static string SelectionInvertTooltip;
+        public static string SelectionClear;
+        public static string SelectionClearTooltip;
+        public static string SelectionActiveFmt;
+        public static string SubdivideHint;
+        public static string SubdivideNoFaces;
+        public static string SubdividePreviewFmt;
+        public static string SubdivideConfirm;
+        public static string SubdivideOverLimitFmt;
+        public static string SubdivideMeshUnreadable;
+        public static string VertexBudgetFmt;
+        public static string VertexRemainingFmt;
+        public static string SubdivideLevelsFmt;
+        public static string SubdivideLevelsTooltip;
+        public static string SubdivideButton;
+        public static string SubdivideNeedsSingleRenderer;
+        public static string SubdivideShapeInProgress;
+        public static string SubdivideDoneFmt;
+        public static string SubdivideShapesMigratedFmt;
+        public static string SubdivideStacksDroppedFmt;
+        public static string SubdivideFailedFmt;
+
         // Hint fragments
         public static string ScrollHint;
         public static string AltScrollHint;
