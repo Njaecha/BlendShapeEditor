@@ -28,6 +28,9 @@ namespace BlendShapeEditor
 		public SpatialHashGrid Grid => _grid;
 		public HashSet<int> SelectedVertices => _selectedVertices;
 
+		/// What brush tools may change: the selection while there is one, otherwise the whole mesh.
+		public EditRegion Region { get; } = new EditRegion();
+
 		/// Combined bind-pose topology (triangles offset into global indices) and the matching bind-pose
 		/// positions, used to build adjacency. RestPositions is null if any part's mesh isn't readable, so
 		/// adjacency skips position-based linking rather than treating every vertex as coincident.
@@ -70,16 +73,24 @@ namespace BlendShapeEditor
 			for (var p = 0; p < _parts.Count; p++)
 				for (var i = 0; i < _parts[p].VertexCount; i++)
 					PartIndexOfVertex[_parts[p].Offset + i] = p;
+			Region.Reset(VertexCount);
 			BuildRestTopology();
 			RebuildCombined();
 		}
 
 		public void RefreshFromDisplayMeshes()
 		{
+			var changed = false;
 			foreach (EditPart part in _parts)
-				part.RefreshFromDisplayMesh();
-			RebuildCombined();
+				changed |= part.RefreshFromDisplayMesh();
+
+			// A lone part in the session's own space is copied into the combined arrays verbatim, so only its
+			// vertices can change the result. With several parts the transforms between them can move too.
+			if (changed || _positions == null || !CombinedDependsOnVerticesOnly)
+				RebuildCombined();
 		}
+
+		private bool CombinedDependsOnVerticesOnly => _parts.Count == 1 && _parts[0].Transform == Space;
 
 		public void RefreshByBaking()
 		{
@@ -325,6 +336,7 @@ namespace BlendShapeEditor
 			RestPositions = null;
 			PartIndexOfVertex = null;
 			_selectedVertices.Clear();
+			Region.Reset(0);
 		}
 
 		private bool RaycastNearest(Ray ray, out RaycastHit best)
