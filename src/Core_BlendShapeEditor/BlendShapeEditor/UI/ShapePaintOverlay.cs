@@ -12,7 +12,7 @@ using BSE = BlendShapeEditor.BlendShapeEditorPlugin;
 namespace BlendShapeEditor
 {
 	[DefaultExecutionOrder(32001)]
-	public class ShapePaintOverlay : MonoBehaviour
+	public partial class ShapePaintOverlay : MonoBehaviour
 	{
 		public static void RebuildAllWeldGroups()
 		{
@@ -94,6 +94,7 @@ namespace BlendShapeEditor
 		{
 			if (Window == null)
 				return;
+			UpdateMeshTools();
 			if (Window.DeferRefreshRenderers)
 			{
 				Window.DeferRefreshRenderers = false;
@@ -732,6 +733,7 @@ namespace BlendShapeEditor
 			DestroyWireParts();
 			StudioUndoBridge.ClearBSECommands();
 			_undoStack = null;
+			_strokeSelectionBefore = null;
 			_isBrushing = false;
 			/*
 			if (_animatorTurnedOff)
@@ -1347,6 +1349,8 @@ namespace BlendShapeEditor
 			{
 				_isBrushing = true;
 				_brushBeforeSnapshot = new Dictionary<int, Vector3>();
+				if (Window.SelectedBrushTool == ShapeEditorWindow.BrushToolType.Mask)
+					BeginSelectionStroke();
 				Input?.SetCameraEnabled(false);
 				ApplyBrush(e, cam, activeLayer);
 				e.Use();
@@ -1378,6 +1382,7 @@ namespace BlendShapeEditor
 					_brushMirrorAffectedVertices = null;
 					_wireColorsDirty = true;
 					CommitBrushUndoEntry(activeLayer);
+					EndSelectionStroke();
 					Input?.SetCameraEnabled(true);
 					e.Use();
 				}
@@ -1386,6 +1391,12 @@ namespace BlendShapeEditor
 
 		private void ApplyBrush(Event e, Camera cam, DeformLayer activeLayer)
 		{
+			if (Window.SelectedBrushTool == ShapeEditorWindow.BrushToolType.Mask)
+			{
+				PaintSelection(e, cam);
+				return;
+			}
+
 			Vector3[] deltas = activeLayer.Deltas;
 			Vector3[] cachedNormals = _session.Normals;
 			bool shouldSmooth = e.shift && _isBrushing;
@@ -1543,7 +1554,7 @@ namespace BlendShapeEditor
 		private void ApplyToolToSurface(IDeformTool tool, DeformLayer layer, BrushResult result, Vector3[] cachedNormals, Camera cam)
 		{
 			WeldGroups welds = Window != null && Window.WeldEnabled ? _weldGroups : null;
-			_deformSurface.Bind(_session, layer, GetBrushNormals(cachedNormals, result.AffectedVertices), _smoothTool?.Adjacency, welds);
+			_deformSurface.Bind(_session, layer, GetBrushNormals(cachedNormals, result.AffectedVertices), _smoothTool?.Adjacency, welds, _session.Region);
 			_displacementScratch.Clear();
 			tool.Apply(_deformSurface, result, cam, _displacementScratch);
 			_deformSurface.ApplyDisplacements(_displacementScratch);
@@ -1717,7 +1728,7 @@ namespace BlendShapeEditor
 				// A click that lands on no vertex leaves the selection alone instead of clearing it
 				if (_hoverVertexIndex >= 0 && _hasHit)
 				{
-					TrySelectVertexAtHit(e.modifiers, cachedVertices);
+					RecordSelectionEdit(() => TrySelectVertexAtHit(e.modifiers, cachedVertices));
 					UpdateGizmoTarget(cachedVertices);
 				}
 				Input?.SetCameraEnabled(true);
@@ -1758,7 +1769,7 @@ namespace BlendShapeEditor
 			if (e.type == EventType.MouseUp && e.button == 0 && _isBoxSelecting)
 			{
 				_isBoxSelecting = false;
-				CommitBoxSelection(e.modifiers, cam, cachedVertices);
+				RecordSelectionEdit(() => CommitBoxSelection(e.modifiers, cam, cachedVertices));
 				Input?.SetCameraEnabled(true);
 				e.Use();
 				return;
@@ -1774,7 +1785,7 @@ namespace BlendShapeEditor
 				
 				if (e.type == EventType.MouseUp && e.button == 0 && !_gizmo.IsDragging && !e.alt)
 				{
-					TrySelectVertexAtHit(e.modifiers, cachedVertices);
+					RecordSelectionEdit(() => TrySelectVertexAtHit(e.modifiers, cachedVertices));
 					UpdateGizmoTarget(cachedVertices);
 					e.Use();
 					Input?.SetCameraEnabled(true);
@@ -1886,6 +1897,7 @@ namespace BlendShapeEditor
 				_gizmo.ComputeSoftWeights(vertices, _session.Grid, adjacency);
 			if (_symmetryEnabled && _gizmo.HasMirrorTarget && _gizmo.SoftSelectionEnabled)
 				_gizmo.ComputeMirrorSoftWeights(vertices, _session.Grid, adjacency);
+			_gizmoSelectionKey = SelectionKey();
 			_wireColorsDirty = true;
 		}
 
@@ -2012,6 +2024,7 @@ namespace BlendShapeEditor
 				case ShapeEditorWindow.BrushToolType.Move2D:     col = BSE.BrushColorMove.Value; break;
 				case ShapeEditorWindow.BrushToolType.Smooth:     col = BSE.BrushColorSmooth.Value; break;
 				case ShapeEditorWindow.BrushToolType.Inflate:    col = BSE.BrushColorInflate.Value; break;
+				case ShapeEditorWindow.BrushToolType.Mask:       col = BSE.WireColorSelected.Value; break;
 				// Can't be fucked to add colors for these
 				/*case ShapeEditorWindow.BrushToolType.Draw:       col = BSE.BrushColorDraw.Value; break;
 				case ShapeEditorWindow.BrushToolType.DrawSharp:  col = BSE.BrushColorDrawSharp.Value; break;
@@ -2203,7 +2216,7 @@ namespace BlendShapeEditor
 			_vertsUploadDirty = false;
 		}
 
-		private void RebuildWireColors(bool useSoftColors, bool useBrushColors, bool showWeldColor, HashSet<int> selectedVerts, HashSet<int> mirrorVerts)
+		private void PaintWireColors(bool useSoftColors, bool useBrushColors, bool showWeldColor, HashSet<int> selectedVerts, HashSet<int> mirrorVerts)
 		{
 			int count = _wireVerts.Length;
 			if (_wireColors == null || _wireColors.Length != count)
@@ -2342,14 +2355,14 @@ namespace BlendShapeEditor
 			if (!poseMesh || !poseMesh.isReadable)
 				return;
 			int[] tris = GetHighlightTriangles(sourceMesh, poseMesh);
-			Vector3[] vertices = poseMesh.vertices;
+			poseMesh.GetVertices(_highlightVertices);
 			_highlightMaterial.SetPass(0);
 			GL.PushMatrix();
 			GL.MultMatrix(l2w);
 			GL.Begin(4);
 			GL.Color(HighlightColor);
 			foreach (int t in tris)
-				GL.Vertex(vertices[t]);
+				GL.Vertex(_highlightVertices[t]);
 
 			GL.End();
 			GL.PopMatrix();
@@ -2373,7 +2386,7 @@ namespace BlendShapeEditor
 			if (!displayMesh.isReadable)
 				return;
 			int[] tris = GetHighlightTriangles(displayMesh, displayMesh);
-			Vector3[] vertices = displayMesh.vertices;
+			displayMesh.GetVertices(_highlightVertices);
 			Matrix4x4 l2w = deformer.DisplayTransform.localToWorldMatrix;
 			_highlightMaterial.SetPass(0);
 			GL.PushMatrix();
@@ -2381,7 +2394,7 @@ namespace BlendShapeEditor
 			GL.Begin(4);
 			GL.Color(HighlightColor);
 			foreach (int t in tris)
-				GL.Vertex(vertices[t]);
+				GL.Vertex(_highlightVertices[t]);
 
 			GL.End();
 			GL.PopMatrix();
@@ -2744,6 +2757,9 @@ namespace BlendShapeEditor
 		private float _softWeightsDirtyTime;
 		private const float SoftWeightsThrottle = 0.15f;
 		private bool _symmetryEnabled;
+
+		/// Reused by the hover highlight, which reads a whole mesh every frame while it is shown.
+		private readonly List<Vector3> _highlightVertices = new List<Vector3>();
 		private readonly MirrorPlane _mirrorPlane = new MirrorPlane();
 		private readonly MirrorPlane _mirrorPreviewPlane = new MirrorPlane();
 		private readonly List<int> _mirrorPicks = new List<int>();
