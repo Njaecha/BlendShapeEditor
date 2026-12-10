@@ -94,7 +94,7 @@ namespace BlendShapeEditor
 		{
 			if (Window == null)
 				return;
-			UpdateMeshTools();
+			UpdateSelectionTools();
 			if (Window.DeferRefreshRenderers)
 			{
 				Window.DeferRefreshRenderers = false;

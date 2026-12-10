@@ -239,7 +239,6 @@ namespace BlendShapeEditor
 				DrawGizmoControls();
 
 			DrawWeldControls();
-			_meshPanel.Draw(this, _labelTextRightStyle, WeldNoteWidth);
 			DrawMirrorControls();
 			if (MirrorConfiguring)
 				DrawMirrorConfigPanel();
@@ -487,7 +486,7 @@ namespace BlendShapeEditor
 		private void DrawSelectionReminder()
 		{
 			GUILayout.BeginHorizontal();
-			GUILayout.Label(string.Format(i18n.SelectionActiveFmt, MeshStatus.SelectedVertexCount));
+			GUILayout.Label(string.Format(i18n.SelectionActiveFmt, SelectedVertexCount));
 			GUILayout.FlexibleSpace();
 			if (GUILayout.Button(new GUIContent(i18n.SelectionClear, i18n.SelectionClearTooltip), GUILayout.Width(60f)))
 				PendingMeshRequest = MeshToolRequest.ClearSelection;
@@ -505,18 +504,13 @@ namespace BlendShapeEditor
 			_layoutMode = OperationMode;
 			_layoutBrushTool = SelectedBrushTool;
 			_layoutGizmoHidden = GizmoHidden;
-			_layoutHasSelection = MeshStatus.SelectedVertexCount > 0;
+			_layoutHasSelection = SelectedVertexCount > 0;
 		}
 
 		private OpMode _layoutMode;
 		private BrushToolType _layoutBrushTool;
 		private bool _layoutGizmoHidden;
 		private bool _layoutHasSelection;
-
-		/// Width the Weld row gives its bracketed key note, so the Mesh Density row can give its own note the same
-		/// width and the two buttons line up.
-		private float WeldNoteWidth =>
-			_labelTextRightStyle.CalcSize(new GUIContent($"[{BSE.KeyToggleWeld.S()}]")).x;
 
 		private float GizmoToggleWidth => (_windowRect.width - 10f) / 4f - 10f;
 
@@ -1343,14 +1337,11 @@ namespace BlendShapeEditor
 		public DeformData ActiveDeformData;
 		public int VertexCount;
 
-		/// Written by the overlay, drawn by the mesh tools panel.
-		public readonly MeshToolsStatus MeshStatus = new MeshToolsStatus();
+		/// Size of the Mask selection, written by the overlay.
+		public int SelectedVertexCount;
 
-		/// Set by the panel; the overlay carries it out on its next update.
+		/// Set by the window; the overlay carries it out on its next update.
 		public MeshToolRequest PendingMeshRequest;
-
-		public int SubdivisionLevels = 1;
-		private readonly MeshToolsPanel _meshPanel = new MeshToolsPanel();
 
 		public enum OpMode
 		{

@@ -5,7 +5,6 @@ namespace BlendShapeEditor
 	{
 		None,
 		InvertSelection,
-		ClearSelection,
-		Subdivide
+		ClearSelection
 	}
 }
