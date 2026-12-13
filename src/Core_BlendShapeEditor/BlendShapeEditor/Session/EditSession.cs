@@ -340,25 +340,26 @@ namespace BlendShapeEditor
 			var triangles = new List<int>();
 			var rest = new Vector3[VertexCount];
 			var restComplete = true;
-			foreach (EditPart part in _parts)
-			{
-				Mesh mesh = MeshHelper.GetMesh(part.Renderer);
-				if (!mesh)
+			using (MeshHelper.ForceReadable())
+				foreach (EditPart part in _parts)
 				{
-					restComplete = false;
-					continue;
+					Mesh mesh = MeshHelper.GetMesh(part.Renderer);
+					if (!mesh)
+					{
+						restComplete = false;
+						continue;
+					}
+					int offset = part.Offset;
+					foreach (int t in mesh.triangles)
+						triangles.Add(t + offset);
+					Vector3[] verts = mesh.vertices;
+					if (verts == null || verts.Length != part.VertexCount)
+					{
+						restComplete = false;
+						continue;
+					}
+					System.Array.Copy(verts, 0, rest, offset, verts.Length);
 				}
-				int offset = part.Offset;
-				foreach (int t in mesh.triangles)
-					triangles.Add(t + offset);
-				Vector3[] verts = mesh.vertices;
-				if (verts == null || verts.Length != part.VertexCount)
-				{
-					restComplete = false;
-					continue;
-				}
-				System.Array.Copy(verts, 0, rest, offset, verts.Length);
-			}
 			RestTriangles = triangles.ToArray();
 			RestPositions = restComplete ? rest : null;
 		}

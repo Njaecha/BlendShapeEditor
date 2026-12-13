@@ -1082,9 +1082,15 @@ namespace BlendShapeEditor
 			}
 
 			Mesh mesh = _smr.sharedMesh;
-			// A non-readable mesh returns empty geometry arrays, so fall back to vertexCount
-			// (always valid) rather than reporting a bogus length mismatch.
-			Vector3[] bindVerts = mesh.vertices;
+			Vector3[] bindVerts, bindNormals;
+			int[] triangles;
+			using (MeshHelper.ForceReadable())
+			{
+				bindVerts = mesh.vertices;
+				bindNormals = computeDeltaNormals ? mesh.normals : null;
+				triangles = computeDeltaNormals ? mesh.triangles : null;
+			}
+			// Should the read still fail, fall back to vertexCount (always valid) rather than reporting a bogus length mismatch.
 			int vertCount = bindVerts != null && bindVerts.Length != 0 ? bindVerts.Length : mesh.vertexCount;
 
 			if (delta == null || delta.Length != vertCount)
@@ -1098,8 +1104,6 @@ namespace BlendShapeEditor
 
 			if (computeDeltaNormals)
 			{
-				Vector3[] bindNormals = mesh.normals;
-				int[] triangles = mesh.triangles;
 				// ComputePartialDeltaNormals needs real geometry; skip it when the mesh is
 				// non-readable rather than feeding it empty arrays.
 				BSE.Logger.LogDebug("BakeToBlendShape: computing delta normals");

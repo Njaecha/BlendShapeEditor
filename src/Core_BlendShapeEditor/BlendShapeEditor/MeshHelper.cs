@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -6,6 +7,16 @@ namespace BlendShapeEditor
 {
 	public static class MeshHelper
 	{
+		/// Makes non-readable meshes readable until disposed. Null in KK, where every mesh is readable.
+		public static IDisposable ForceReadable()
+		{
+#if KKS
+			return KKAPI.Utilities.MeshUtils.ForceReadable();
+#else
+			return null;
+#endif
+		}
+
 		private static readonly HashSet<int> _clonedMeshIds = new HashSet<int>();
 		private static readonly Dictionary<int, Mesh> _originalMeshes = new Dictionary<int, Mesh>();
 

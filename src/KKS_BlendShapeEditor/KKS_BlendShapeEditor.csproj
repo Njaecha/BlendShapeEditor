@@ -56,8 +56,8 @@
       <Reference Include="BepInEx, Version=5.4.22.0, Culture=neutral, processorArchitecture=MSIL">
         <HintPath>..\packages\IllusionLibs.BepInEx.5.4.22\lib\net35\BepInEx.dll</HintPath>
       </Reference>
-      <Reference Include="KKSAPI, Version=1.46.1.0, Culture=neutral, processorArchitecture=MSIL">
-        <HintPath>..\packages\IllusionModdingAPI.KKSAPI.1.46.1\lib\net46\KKSAPI.dll</HintPath>
+      <Reference Include="KKSAPI">
+        <HintPath>..\..\AdditionalDependencies\KKSAPI.dll</HintPath>
       </Reference>
       <Reference Include="KKSPE">
         <HintPath>..\..\AdditionalDependencies\KKSPE-publicized.dll</HintPath>
