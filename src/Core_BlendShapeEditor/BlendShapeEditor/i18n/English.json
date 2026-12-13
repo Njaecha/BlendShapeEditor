@@ -59,7 +59,7 @@
   "SmoothToolLabelFmt": "Smooth [{0}]",
   "SmoothToolTooltipFmt": "Click to level the surface under the brush. [{0}]",
   "InflateToolLabelFmt": "Inflate [{0}]",
-  "InflateToolTooltipFmt": "Click to move vertices outwards. Hold [Alt] to deflate. [{0}]",
+  "InflateToolTooltipFmt": "Click to move vertices outwards. Hold [Ctrl] to deflate. [{0}]",
 
   "BrushRadiusFmt": "Brush Radius: {0}",
   "StrengthFmt": "Strength: {0}",

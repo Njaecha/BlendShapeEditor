@@ -59,7 +59,7 @@
   "SmoothToolLabelFmt": "Suavizar [{0}]",
   "SmoothToolTooltipFmt": "Haz clic para suavizar la superficie bajo el pincel. [{0}]",
   "InflateToolLabelFmt": "Inflar [{0}]",
-  "InflateToolTooltipFmt": "Haz clic para mover vértices hacia afuera. Mantén [Alt] para encoger. [{0}]",
+  "InflateToolTooltipFmt": "Haz clic para mover vértices hacia afuera. Mantén [Ctrl] para encoger. [{0}]",
 
   "BrushRadiusFmt": "Radio del Pincel: {0}",
   "StrengthFmt": "Fuerza: {0}",
