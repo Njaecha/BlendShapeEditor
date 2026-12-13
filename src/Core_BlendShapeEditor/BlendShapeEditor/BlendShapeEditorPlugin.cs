@@ -67,6 +67,10 @@ namespace BlendShapeEditor
         public static ConfigEntry<Color> WireColorDefault { get; private set; }
         public static ConfigEntry<Color> WireColorSelected { get; private set; }
         public static ConfigEntry<Color> WireColorMirror { get; private set; }
+        public static ConfigEntry<Color> MaskConfigColor { get; private set; }
+        public static ConfigEntry<Color> MaskFillColor { get; private set; }
+        public static ConfigEntry<Color> WireColorMasked { get; private set; }
+        public static ConfigEntry<float> MaskedVertexOpacity { get; private set; }
         public static ConfigEntry<Color> MirrorPlaneFillColor { get; private set; }
         public static ConfigEntry<Color> MirrorPlaneEdgeColor { get; private set; }
 
@@ -160,6 +164,18 @@ namespace BlendShapeEditor
                 "Fill color of the mirror plane preview while configuring the mirror");
             MirrorPlaneEdgeColor = Config.Bind("Colors - Mesh", "Mirror Plane Edge", new Color(0.3f, 0.8f, 1f, 0.8f),
                 "Border, grid and normal arrow color of the mirror plane preview while configuring the mirror");
+            MaskConfigColor = Config.Bind("Colors - Mesh", "Mask Configure Highlight", new Color(1f, 0.55f, 0.35f),
+                "Background tint of the Configure Mask button and the mask panel, and the mask brush cursor");
+            MaskFillColor = Config.Bind("Colors - Mesh", "Mask Fill", new Color(0.15f, 0.15f, 0.2f, 0.6f),
+                "Shading of masked faces while configuring the mask. Alpha is the opacity of a fully masked face");
+            WireColorMasked = Config.Bind("Colors - Mesh", "Wire Masked", new Color(0.55f, 0.55f, 0.6f, 0.35f),
+                "Color for edges of masked (frozen) vertices");
+            MaskedVertexOpacity = Config.Bind("Colors - Mesh", "Masked Vertex Opacity", 0.2f,
+                new ConfigDescription("Opacity of the dots of fully masked (frozen) vertices",
+                    new AcceptableValueRange<float>(0f, 1f)));
+            EventHandler maskColorsChanged = (s, e) => ShapePaintOverlay.MarkAllWireColorsDirty();
+            MaskFillColor.SettingChanged += maskColorsChanged;
+            WireColorMasked.SettingChanged += maskColorsChanged;
 
             WeightGradientStop0 = Config.Bind("Colors - Weight Gradient", "Primary Stop 0 (weight 0.00)",
                 new Color(0f, 0f, 1f),

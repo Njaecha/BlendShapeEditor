@@ -28,8 +28,8 @@ namespace BlendShapeEditor
 		public SpatialHashGrid Grid => _grid;
 		public HashSet<int> SelectedVertices => _selectedVertices;
 
-		/// What brush tools may change: the selection while there is one, otherwise the whole mesh.
-		public EditRegion Region { get; } = new EditRegion();
+		/// Frozen vertices: brushes and the gizmo scale what they do to a vertex by how unmasked it is.
+		public VertexMask Mask { get; } = new VertexMask();
 
 		/// Combined bind-pose topology (triangles offset into global indices) and the matching bind-pose
 		/// positions, used to build adjacency. RestPositions is null if any part's mesh isn't readable, so
@@ -73,7 +73,7 @@ namespace BlendShapeEditor
 			for (var p = 0; p < _parts.Count; p++)
 				for (var i = 0; i < _parts[p].VertexCount; i++)
 					PartIndexOfVertex[_parts[p].Offset + i] = p;
-			Region.Reset(VertexCount);
+			Mask.Reset(VertexCount);
 			BuildRestTopology();
 			RebuildCombined();
 		}
@@ -298,6 +298,24 @@ namespace BlendShapeEditor
 			}
 		}
 
+		/// Every vertex whose screen position lies in `screenRect`, optionally only those marked visible.
+		public void CollectInScreenRect(Camera cam, Rect screenRect, List<int> result, bool[] vertexVisible = null)
+		{
+			result.Clear();
+			if (_positions == null || !Space)
+				return;
+
+			Matrix4x4 l2w = Space.localToWorldMatrix;
+			bool useMask = vertexVisible != null && vertexVisible.Length == _positions.Length;
+			for (var i = 0; i < _positions.Length; i++)
+			{
+				if (useMask && !vertexVisible[i]) continue;
+				Vector3 screenPos = cam.WorldToScreenPoint(l2w.MultiplyPoint3x4(_positions[i]));
+				if (screenPos.z > 0f && screenRect.Contains(new Vector2(screenPos.x, screenPos.y)))
+					result.Add(i);
+			}
+		}
+
 		public void ClearSelection()
 		{
 			_selectedVertices.Clear();
@@ -336,7 +354,7 @@ namespace BlendShapeEditor
 			RestPositions = null;
 			PartIndexOfVertex = null;
 			_selectedVertices.Clear();
-			Region.Reset(0);
+			Mask.Reset(0);
 		}
 
 		private bool RaycastNearest(Ray ray, out RaycastHit best)

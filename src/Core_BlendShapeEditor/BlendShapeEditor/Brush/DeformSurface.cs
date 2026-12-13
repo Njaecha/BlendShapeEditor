@@ -12,10 +12,10 @@ namespace BlendShapeEditor
 		public List<int>[] Adjacency { get; private set; }
 
 		public void Bind(EditSession session, DeformLayer layer, Vector3[] normals, List<int>[] adjacency,
-			WeldGroups weldGroups, EditRegion region = null)
+			WeldGroups weldGroups, VertexMask mask = null)
 		{
 			_session = session;
-			_region = region;
+			_mask = mask != null && !mask.IsEmpty ? mask : null;
 			_vertices = session?.Positions;
 			_normals = normals;
 			_layer = layer;
@@ -55,8 +55,8 @@ namespace BlendShapeEditor
 
 		/// Converts each world displacement to its vertex's bind space and adds it to the active layer.
 		/// Welded vertices get their group's average displacement first, so they move as one point even
-		/// when a tool (e.g. Smooth) computed slightly different values for each member. Vertices outside the
-		/// edit region (everything but the selection, while one exists) are left untouched.
+		/// when a tool (e.g. Smooth) computed slightly different values for each member. Masked vertices are
+		/// frozen: each displacement is scaled by how unmasked its vertex is.
 		public void ApplyDisplacements(Dictionary<int, Vector3> worldDisplacements)
 		{
 			if (_layer == null || _session == null || worldDisplacements == null || worldDisplacements.Count == 0)
@@ -71,9 +71,10 @@ namespace BlendShapeEditor
 				int vertexIndex = pair.Key;
 				if (vertexIndex < 0 || vertexIndex >= deltas.Length)
 					continue;
-				if (_region != null && !_region.Contains(vertexIndex))
+				float freedom = _mask?.Freedom(vertexIndex) ?? 1f;
+				if (freedom <= 0f)
 					continue;
-				_session.WorldDeltaToBindDelta(vertexIndex, pair.Value, out Vector3 bindDelta);
+				_session.WorldDeltaToBindDelta(vertexIndex, pair.Value * freedom, out Vector3 bindDelta);
 				deltas[vertexIndex] += bindDelta;
 			}
 			_layer.Dirty = true;
@@ -107,7 +108,7 @@ namespace BlendShapeEditor
 		private Vector3[] _normals;
 		private DeformLayer _layer;
 		private WeldGroups _weldGroups;
-		private EditRegion _region;
+		private VertexMask _mask;
 		private Matrix4x4 _localToWorld;
 		private readonly Dictionary<int, Vector3> _weldScratch = new Dictionary<int, Vector3>();
 	}

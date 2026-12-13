@@ -23,7 +23,10 @@ namespace BlendShapeEditor
 		public static void MarkAllWireColorsDirty()
 		{
 			foreach (ShapePaintOverlay overlay in _activeInstances)
+			{
 				overlay._wireColorsDirty = true;
+				overlay._maskFillColorsDirty = true;
+			}
 		}
 
 		public static void RebuildGradients()
@@ -94,7 +97,7 @@ namespace BlendShapeEditor
 		{
 			if (Window == null)
 				return;
-			UpdateSelectionTools();
+			UpdateMaskTools();
 			if (Window.DeferRefreshRenderers)
 			{
 				Window.DeferRefreshRenderers = false;
@@ -423,6 +426,7 @@ namespace BlendShapeEditor
 			Window.MirrorSnapTargetNames = names.ToArray();
 			Window.MirrorSnapTargetIndex = 0;
 			Window.MirrorConfiguring = false;
+			Window.MaskConfiguring = false;
 
 			Vector3[] positions = _session.Positions;
 			_meshBoundsLocal = new Bounds();
@@ -733,7 +737,8 @@ namespace BlendShapeEditor
 			DestroyWireParts();
 			StudioUndoBridge.ClearBSECommands();
 			_undoStack = null;
-			_strokeSelectionBefore = null;
+			CancelMaskInteraction();
+			Window.MaskConfiguring = false;
 			_isBrushing = false;
 			/*
 			if (_animatorTurnedOff)
@@ -1168,7 +1173,7 @@ namespace BlendShapeEditor
 				// UpdateHover runs every frame for handle highlight rendering. A pending press keeps the handle
 				// it landed on, so a drag that starts a few pixels later still grabs that handle.
 				Transform targetTransform = _session.Space;
-				if (Window.GizmoHidden)
+				if (Window.GizmoHidden || Window.MaskConfiguring)
 					_gizmo.ClearHover();
 				else if (!_gizmoPressPending)
 					_gizmo.UpdateHover(InputHelper.MousePosition, main, targetTransform);
@@ -1349,8 +1354,6 @@ namespace BlendShapeEditor
 			{
 				_isBrushing = true;
 				_brushBeforeSnapshot = new Dictionary<int, Vector3>();
-				if (Window.SelectedBrushTool == ShapeEditorWindow.BrushToolType.Mask)
-					BeginSelectionStroke();
 				Input?.SetCameraEnabled(false);
 				ApplyBrush(e, cam, activeLayer);
 				e.Use();
@@ -1382,7 +1385,6 @@ namespace BlendShapeEditor
 					_brushMirrorAffectedVertices = null;
 					_wireColorsDirty = true;
 					CommitBrushUndoEntry(activeLayer);
-					EndSelectionStroke();
 					Input?.SetCameraEnabled(true);
 					e.Use();
 				}
@@ -1391,12 +1393,6 @@ namespace BlendShapeEditor
 
 		private void ApplyBrush(Event e, Camera cam, DeformLayer activeLayer)
 		{
-			if (Window.SelectedBrushTool == ShapeEditorWindow.BrushToolType.Mask)
-			{
-				PaintSelection(e, cam);
-				return;
-			}
-
 			Vector3[] deltas = activeLayer.Deltas;
 			Vector3[] cachedNormals = _session.Normals;
 			bool shouldSmooth = e.shift && _isBrushing;
@@ -1554,7 +1550,7 @@ namespace BlendShapeEditor
 		private void ApplyToolToSurface(IDeformTool tool, DeformLayer layer, BrushResult result, Vector3[] cachedNormals, Camera cam)
 		{
 			WeldGroups welds = Window != null && Window.WeldEnabled ? _weldGroups : null;
-			_deformSurface.Bind(_session, layer, GetBrushNormals(cachedNormals, result.AffectedVertices), _smoothTool?.Adjacency, welds, _session.Region);
+			_deformSurface.Bind(_session, layer, GetBrushNormals(cachedNormals, result.AffectedVertices), _smoothTool?.Adjacency, welds, _session.Mask);
 			_displacementScratch.Clear();
 			tool.Apply(_deformSurface, result, cam, _displacementScratch);
 			_deformSurface.ApplyDisplacements(_displacementScratch);
@@ -1650,7 +1646,7 @@ namespace BlendShapeEditor
 		{
 			if (_gizmo == null || (!_gizmoPressPending && !_gizmo.IsDragging))
 				return;
-			bool abort = Window.GizmoHidden || Window.MirrorConfiguring || Window.OperationMode != ShapeEditorWindow.OpMode.Gizmo;
+			bool abort = Window.GizmoHidden || Window.MirrorConfiguring || Window.MaskConfiguring || Window.OperationMode != ShapeEditorWindow.OpMode.Gizmo;
 			if (!abort && !UnityEngine.Input.GetMouseButton(0))
 			{
 				// OnGUI's MouseUp arrives after this frame's update; only give up if it hasn't by the next one
@@ -1940,7 +1936,11 @@ namespace BlendShapeEditor
 				return;
 			bool hasWire = _wireVerts != null && _wireTris != null;
 			if (!hasWire && !_hasProjectedHit) return;
-			if (hasWire) DrawWireframe();
+			if (hasWire)
+			{
+				DrawMaskFill();
+				DrawWireframe();
+			}
 			if (Window.ActiveDeformData == null || Window.ActiveDeformData.Layers.IsNullOrEmpty()) return;
 			_cursorMaterial.SetPass(0);
 			GL.PushMatrix();
@@ -1948,7 +1948,13 @@ namespace BlendShapeEditor
 			if (hasWire)
 				DrawVertexDots(_camera);
 			bool configuringMirror = Window.MirrorConfiguring;
-			if (Window.OperationMode == ShapeEditorWindow.OpMode.Brush && !configuringMirror)
+			bool configuringMask = Window.MaskConfiguring && !configuringMirror;
+			if (configuringMask)
+			{
+				if (Window.MaskToolIndex == 0 && _hasHit)
+					DrawBrushCircle(_lastHitPoint, _lastHitNormal, Window.BrushRadius, BSE.MaskConfigColor.Value);
+			}
+			else if (Window.OperationMode == ShapeEditorWindow.OpMode.Brush && !configuringMirror)
 			{
 				if (Window.SelectedBrushTool == ShapeEditorWindow.BrushToolType.Move2D)
 				{
@@ -1973,7 +1979,7 @@ namespace BlendShapeEditor
 				DrawMirrorPlane();
 				return;
 			}
-			if (Window.OperationMode != ShapeEditorWindow.OpMode.Gizmo || _gizmo == null || !_gizmo.HasTarget) return;
+			if (configuringMask || Window.OperationMode != ShapeEditorWindow.OpMode.Gizmo || _gizmo == null || !_gizmo.HasTarget) return;
 			Transform xform = _session.Space;
 			if (!Window.GizmoHidden)
 				_gizmo.Render(Camera.main, xform);
@@ -2006,7 +2012,7 @@ namespace BlendShapeEditor
 			}
 		}
 
-		private void DrawBrushCircle(Vector3 center, Vector3 normal, float radius)
+		private void DrawBrushCircle(Vector3 center, Vector3 normal, float radius, Color? colorOverride = null)
 		{
 			if (normal.sqrMagnitude < 0.001f)
 				normal = Vector3.up;
@@ -2024,7 +2030,6 @@ namespace BlendShapeEditor
 				case ShapeEditorWindow.BrushToolType.Move2D:     col = BSE.BrushColorMove.Value; break;
 				case ShapeEditorWindow.BrushToolType.Smooth:     col = BSE.BrushColorSmooth.Value; break;
 				case ShapeEditorWindow.BrushToolType.Inflate:    col = BSE.BrushColorInflate.Value; break;
-				case ShapeEditorWindow.BrushToolType.Mask:       col = BSE.WireColorSelected.Value; break;
 				// Can't be fucked to add colors for these
 				/*case ShapeEditorWindow.BrushToolType.Draw:       col = BSE.BrushColorDraw.Value; break;
 				case ShapeEditorWindow.BrushToolType.DrawSharp:  col = BSE.BrushColorDrawSharp.Value; break;
@@ -2038,6 +2043,8 @@ namespace BlendShapeEditor
 				case ShapeEditorWindow.BrushToolType.Flatten:    col = BSE.BrushColorFlatten.Value; break;*/
 				default: col = new Color(1, 1, 0, 0.9f); break;
 			}
+			if (colorOverride.HasValue)
+				col = colorOverride.Value;
 			GL.Color(col);
 			for (var i = 0; i < 32; i++)
 			{
@@ -2130,6 +2137,8 @@ namespace BlendShapeEditor
 					col = BSE.VertexColorWelded.Value;
 				else
 					col = BSE.VertexColorDefault.Value;
+				if (!isHovered && !isPicked)
+					col.a *= MaskedDotAlpha(i);
 				GL.Color(col);
 				// Two triangles forming a quad facing the camera
 				Vector3 bl = c - right - up;
@@ -2589,6 +2598,8 @@ namespace BlendShapeEditor
 			// While configuring the mirror plane, brush strokes and vertex-gizmo edits are suspended
 			if (Window.MirrorConfiguring)
 				ProcessMirrorConfigEvent(e, main);
+			else if (Window.MaskConfiguring)
+				ProcessMaskEvent(e, main);
 			else if (Window.OperationMode == ShapeEditorWindow.OpMode.Brush)
 				ProcessBrushEvent(e, main, activeLayer);
 			else
@@ -2661,8 +2672,12 @@ namespace BlendShapeEditor
 		private void DestroyWireParts()
 		{
 			foreach (WirePartMesh wire in _wireParts)
+			{
 				if (wire.Mesh)
 					Destroy(wire.Mesh);
+				if (wire.FillMesh)
+					Destroy(wire.FillMesh);
+			}
 			_wireParts.Clear();
 		}
 
@@ -2798,6 +2813,12 @@ namespace BlendShapeEditor
 			public Vector3[] Verts;
 			public Color32[] Colors;
 			public int[] Indices;
+			/// Masked faces, drawn while configuring the mask.
+			public Mesh FillMesh;
+			public Color32[] FillColors;
+			public int[] FillIndices;
+			public int FillMaskVersion = -1;
+			public readonly List<int> FillScratch = new List<int>();
 		}
 
 		private struct WireEdge

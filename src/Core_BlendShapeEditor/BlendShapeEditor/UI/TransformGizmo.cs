@@ -436,11 +436,18 @@ namespace BlendShapeEditor
 				if (!_dragStartDeltas.TryGetValue(key, out Vector3 startDelta) || key < 0 ||
 				    key >= deltas.Length) continue;
 				Vector3 bindDelta = WorldToBindDelta(key, dispWorld, xform);
-				deltas[key] = startDelta + bindDelta * pair.Value;
+				deltas[key] = startDelta + bindDelta * Weight(pair);
 			}
 
 			if (HasMirrorTarget && SymmetryEnabled && Mirror != null)
 				ApplyMirrorTranslate(dispWorld, xform, deltas);
+		}
+
+		/// A vertex's soft weight, scaled down by the mask so masked vertices stay frozen.
+		private float Weight(KeyValuePair<int, float> pair)
+		{
+			VertexMask mask = Session?.Mask;
+			return mask == null || mask.IsEmpty ? pair.Value : pair.Value * mask.Freedom(pair.Key);
 		}
 
 		private Vector3 WorldToBindDelta(int vertexIdx, Vector3 worldDisp, Transform xform)
@@ -460,7 +467,7 @@ namespace BlendShapeEditor
 				    !_dragStartPositions.TryGetValue(key, out Vector3 startPos) || key < 0 ||
 				    key >= deltas.Length) continue;
 				Vector3 fromCenter = (xform ? xform.TransformPoint(startPos) : startPos) - _dragStartCentroidWorld;
-				Vector3 worldDisp = Quaternion.Slerp(Quaternion.identity, rot, pair.Value) * fromCenter - fromCenter;
+				Vector3 worldDisp = Quaternion.Slerp(Quaternion.identity, rot, Weight(pair)) * fromCenter - fromCenter;
 				deltas[key] = startDelta + WorldToBindDelta(key, worldDisp, xform);
 			}
 
@@ -477,7 +484,7 @@ namespace BlendShapeEditor
 				    !_dragStartPositions.TryGetValue(key, out Vector3 startPos) || key < 0 ||
 				    key >= deltas.Length) continue;
 				Vector3 fromCenter = (xform ? xform.TransformPoint(startPos) : startPos) - _dragStartCentroidWorld;
-				float scaleFactor = Mathf.Lerp(1f, factor, pair.Value);
+				float scaleFactor = Mathf.Lerp(1f, factor, Weight(pair));
 				Vector3 scaled;
 				if (uniform)
 				{
@@ -505,7 +512,7 @@ namespace BlendShapeEditor
 				if (_softWeights.ContainsKey(key) || !_dragStartDeltas.TryGetValue(key, out Vector3 startDelta) ||
 				    key < 0 || key >= deltas.Length) continue;
 				Vector3 bindDelta = WorldToBindDelta(key, mirroredDisp, xform);
-				deltas[key] = startDelta + bindDelta * pair.Value;
+				deltas[key] = startDelta + bindDelta * Weight(pair);
 			}
 		}
 
@@ -520,7 +527,7 @@ namespace BlendShapeEditor
 				    !_dragStartPositions.TryGetValue(key, out Vector3 startPos) || key < 0 ||
 				    key >= deltas.Length) continue;
 				Vector3 fromCenter = (xform ? xform.TransformPoint(startPos) : startPos) - _dragStartMirrorCentroidWorld;
-				Vector3 worldDisp = Quaternion.Slerp(Quaternion.identity, rot, pair.Value) * fromCenter - fromCenter;
+				Vector3 worldDisp = Quaternion.Slerp(Quaternion.identity, rot, Weight(pair)) * fromCenter - fromCenter;
 				deltas[key] = startDelta + WorldToBindDelta(key, worldDisp, xform);
 			}
 		}
@@ -534,7 +541,7 @@ namespace BlendShapeEditor
 				    !_dragStartPositions.TryGetValue(key, out Vector3 startPos) || key < 0 ||
 				    key >= deltas.Length) continue;
 				Vector3 fromCenter = (xform ? xform.TransformPoint(startPos) : startPos) - _dragStartMirrorCentroidWorld;
-				float scaleFactor = Mathf.Lerp(1f, factor, pair.Value);
+				float scaleFactor = Mathf.Lerp(1f, factor, Weight(pair));
 				Vector3 scaled;
 				if (uniform)
 				{

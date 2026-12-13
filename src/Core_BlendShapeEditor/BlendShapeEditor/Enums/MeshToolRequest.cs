@@ -4,7 +4,7 @@ namespace BlendShapeEditor
 	public enum MeshToolRequest
 	{
 		None,
-		InvertSelection,
-		ClearSelection
+		InvertMask,
+		ClearMask
 	}
 }

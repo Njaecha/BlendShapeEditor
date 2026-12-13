@@ -35,6 +35,13 @@ namespace BlendShapeEditor
 		public int MirrorPickCount { get; set; }
 		public bool MirrorPickValid { get; set; }
 		public bool DeferMirrorPickConfirm { get; set; }
+		/// While true, the layer list is replaced by the mask controls and brush/gizmo input builds the mask instead.
+		public bool MaskConfiguring { get; set; }
+		/// How the mask is built while configuring: 0 = paint with the brush, 1 = select vertices.
+		public int MaskToolIndex { get; set; }
+		public float MaskStrength { get; set; } = 1f;
+		/// Number of masked vertices, written by the overlay.
+		public int MaskedVertexCount { get; set; }
 		public int GizmoModeIndex { get; set; }
 		/// Selection-only state: the gizmo is neither drawn nor hit-tested. Toggled by re-picking the active mode.
 		public bool GizmoHidden { get; set; }
@@ -164,6 +171,8 @@ namespace BlendShapeEditor
 			}
 			GUILayout.Label(string.Format(i18n.HelpMirrorHeader, BSE.KeyMirror.S()), "Box");
 			GUILayout.Label(i18n.HelpMirror, _helpLabelStyle);
+			GUILayout.Label(i18n.HelpMaskHeader, "Box");
+			GUILayout.Label(i18n.HelpMask, _helpLabelStyle);
 			GUILayout.Label(i18n.HelpLayersHeader, "Box");
 			GUILayout.Label(string.Format(i18n.HelpLayers, BSE.KeyLayerNew.S(), BSE.KeyLayerRemove.S(), BSE.KeyLayerNext.S(), BSE.KeyLayerPrevious.S(), BSE.KeyLayerDown.S(), BSE.KeyLayerUp.S(), BSE.KeyLayerOpacityDown.S(), BSE.KeyLayerOpacityUp.S()), _helpLabelStyle);
 			GUILayout.Label(i18n.HelpBakeHeader, "Box");
@@ -207,6 +216,7 @@ namespace BlendShapeEditor
 				GUILayout.Label(i18n.NoLayerWarning);
 				GUI.color = guic;
 				MirrorConfiguring = false;
+				MaskConfiguring = false;
 				DrawLayerPanel(activeDeformData);
 				GUILayout.FlexibleSpace();
 				DrawPreviewSlider();
@@ -240,8 +250,11 @@ namespace BlendShapeEditor
 
 			DrawWeldControls();
 			DrawMirrorControls();
+			DrawMaskControls();
 			if (MirrorConfiguring)
 				DrawMirrorConfigPanel();
+			else if (MaskConfiguring)
+				DrawMaskConfigPanel();
 			else
 				DrawLayerPanel(activeDeformData);
 			GUILayout.Space(5f);
@@ -400,8 +413,6 @@ namespace BlendShapeEditor
 				if ((!MirrorConfiguring && Hotkey(BSE.KeyBrushInflate)) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Inflate, new GUIContent(string.Format(i18n.InflateToolLabelFmt, BSE.KeyBrushInflate.S()), string.Format(i18n.InflateToolTooltipFmt, BSE.KeyBrushInflate.S())), "Button"))
 					SelectedBrushTool = BrushToolType.Inflate;
 				GUI.color = guic;
-				if (GUILayout.Toggle(SelectedBrushTool == BrushToolType.Mask, new GUIContent(i18n.MaskTool, i18n.MaskBrushTooltip), "Button"))
-					SelectedBrushTool = BrushToolType.Mask;
 				if (GUILayout.Button(new GUIContent("▼", "Open advanced brush selection"), _smallButtonStyle, GUILayout.Width(20f)))
 				{
 					_showAdvancedBrushes = true;
@@ -413,7 +424,7 @@ namespace BlendShapeEditor
 				string[] brushNames = {
 					"Move", "Smooth", "Inflate", "Draw", "DrawS",
 					"Blob", "Clay", "ClStrp", "ClThmb",
-					"Crease", "Layer", "Fill", "Flatten", "Move2D", "Mask"
+					"Crease", "Layer", "Fill", "Flatten", "Move2D"
 				};
 				int selected = (int)SelectedBrushTool;
 				int newSelected = GUILayout.SelectionGrid(selected, brushNames, 4);
@@ -434,11 +445,6 @@ namespace BlendShapeEditor
 				}
 				#endif
 			}
-
-			if (_layoutBrushTool == BrushToolType.Mask)
-				DrawSelectionActions();
-			else if (_layoutHasSelection)
-				DrawSelectionReminder();
 
 			GUILayout.BeginHorizontal();
 			GUILayout.Label(string.Format(i18n.BrushRadiusFmt, BrushRadius.ToString("F3")));
@@ -461,38 +467,6 @@ namespace BlendShapeEditor
 			GUILayout.EndHorizontal();
 		}
 		
-		/// The selection-only state of Gizmo mode: no gizmo, just choosing which vertices the tools work on.
-		private void DrawMaskToggle()
-		{
-			bool active = GizmoHidden;
-			bool pressed = GUILayout.Toggle(active, new GUIContent(i18n.MaskTool, i18n.MaskToolTooltip), GizmoToggleStyle,
-				GUILayout.Width(GizmoToggleWidth));
-			if (pressed && !active)
-				GizmoHidden = true;
-		}
-
-		/// Invert and clear, shown only while a selecting tool is active.
-		private void DrawSelectionActions()
-		{
-			GUILayout.BeginHorizontal();
-			if (GUILayout.Button(new GUIContent(i18n.SelectionInvert, i18n.SelectionInvertTooltip)))
-				PendingMeshRequest = MeshToolRequest.InvertSelection;
-			if (GUILayout.Button(new GUIContent(i18n.SelectionClear, i18n.SelectionClearTooltip)))
-				PendingMeshRequest = MeshToolRequest.ClearSelection;
-			GUILayout.EndHorizontal();
-		}
-
-		/// Brushes only touch the selection, so while one exists and another brush is active the user is told.
-		private void DrawSelectionReminder()
-		{
-			GUILayout.BeginHorizontal();
-			GUILayout.Label(string.Format(i18n.SelectionActiveFmt, SelectedVertexCount));
-			GUILayout.FlexibleSpace();
-			if (GUILayout.Button(new GUIContent(i18n.SelectionClear, i18n.SelectionClearTooltip), GUILayout.Width(60f)))
-				PendingMeshRequest = MeshToolRequest.ClearSelection;
-			GUILayout.EndHorizontal();
-		}
-
 		/// IMGUI draws the window once per event and throws if two passes of the same frame draw a different number of
 		/// controls. A hotkey or a click changes state in the middle of a pass, so what decides which rows exist is
 		/// frozen at the Layout event and every later pass of the frame draws the same rows; the change shows up on the
@@ -502,30 +476,11 @@ namespace BlendShapeEditor
 			if (Event.current.type != EventType.Layout)
 				return;
 			_layoutMode = OperationMode;
-			_layoutBrushTool = SelectedBrushTool;
-			_layoutGizmoHidden = GizmoHidden;
-			_layoutHasSelection = SelectedVertexCount > 0;
+			_layoutMaskTool = MaskToolIndex;
 		}
 
 		private OpMode _layoutMode;
-		private BrushToolType _layoutBrushTool;
-		private bool _layoutGizmoHidden;
-		private bool _layoutHasSelection;
-
-		private float GizmoToggleWidth => (_windowRect.width - 10f) / 4f - 10f;
-
-		/// Four mode buttons share the row, so they use a slightly smaller font to keep their labels whole.
-		private GUIStyle GizmoToggleStyle
-		{
-			get
-			{
-				if (_gizmoToggleStyle == null)
-					_gizmoToggleStyle = new GUIStyle(GUI.skin.button) { fontSize = 11 };
-				return _gizmoToggleStyle;
-			}
-		}
-
-		private GUIStyle _gizmoToggleStyle;
+		private int _layoutMaskTool;
 
 		/// A mode button; picking the mode that is already active (button or hotkey) toggles the gizmo off,
 		/// leaving a selection-only state, and picking any mode brings it back.
@@ -533,7 +488,7 @@ namespace BlendShapeEditor
 		{
 			bool active = GizmoModeIndex == mode && !GizmoHidden;
 			bool pressed = !MirrorConfiguring && Hotkey(key);
-			if (GUILayout.Toggle(active, string.Format(labelFmt, key.S()), GizmoToggleStyle, GUILayout.Width(GizmoToggleWidth)) != active)
+			if (GUILayout.Toggle(active, string.Format(labelFmt, key.S()), "Button", GUILayout.Width((_windowRect.width-10)/3-10)) != active)
 				pressed = true;
 			if (!pressed)
 				return;
@@ -556,8 +511,6 @@ namespace BlendShapeEditor
 			DrawGizmoModeToggle(1, BSE.KeyGizmoRotate, i18n.RotateLabelFmt);
 			GUILayout.FlexibleSpace();
 			DrawGizmoModeToggle(2, BSE.KeyGizmoScale, i18n.ScaleLabelFmt);
-			GUILayout.FlexibleSpace();
-			DrawMaskToggle();
 			GUILayout.EndHorizontal();
 
 			if (Hotkey(BSE.KeyGizmoCycleGizmoSpace))
@@ -576,9 +529,6 @@ namespace BlendShapeEditor
 				GizmoSpaceIndex = 2;
 			GUILayout.EndHorizontal();
 
-			if (_layoutGizmoHidden)
-				DrawSelectionActions();
-			
 			GUILayout.BeginHorizontal();
 			GUILayout.Label(string.Format(i18n.GizmoSizeFactorFmt, GizmoSizeFactor));
 			GUILayout.Label(i18n.AltScrollHint, _labelTextRightStyle);
@@ -704,6 +654,71 @@ namespace BlendShapeEditor
 			MirrorConfiguring = GUILayout.Toggle(MirrorConfiguring,
 				new GUIContent(MirrorConfiguring ? i18n.MirrorConfigureClose : i18n.MirrorConfigure, i18n.MirrorConfigureTooltip), "Button");
 			GUI.backgroundColor = prevBackground;
+			if (MirrorConfiguring)
+				MaskConfiguring = false;
+		}
+
+		private void DrawMaskControls()
+		{
+			Color prevBackground = GUI.backgroundColor;
+			if (MaskConfiguring) GUI.backgroundColor = BSE.MaskConfigColor.Value;
+			string label;
+			if (MaskConfiguring)
+				label = i18n.MaskConfigureClose;
+			else if (MaskedVertexCount > 0)
+				label = string.Format(i18n.MaskConfigureActiveFmt, MaskedVertexCount);
+			else
+				label = i18n.MaskConfigure;
+			bool configuring = GUILayout.Toggle(MaskConfiguring, new GUIContent(label, i18n.MaskConfigureTooltip), "Button");
+			GUI.backgroundColor = prevBackground;
+			if (configuring && !MaskConfiguring)
+				MirrorConfiguring = false;
+			MaskConfiguring = configuring;
+		}
+
+		/// Shown in place of the layer list while configuring the mask, tinted like its toggle above.
+		private void DrawMaskConfigPanel()
+		{
+			Color prevBackground = GUI.backgroundColor;
+			GUI.backgroundColor = BSE.MaskConfigColor.Value;
+			GUILayout.BeginVertical(GUI.skin.box);
+			GUI.backgroundColor = prevBackground;
+			GUILayout.Label(i18n.MaskHeader, "Box");
+
+			GUILayout.BeginHorizontal();
+			if (GUILayout.Toggle(MaskToolIndex == 0, new GUIContent(i18n.MaskPaint, i18n.MaskPaintTooltip), "Button"))
+				MaskToolIndex = 0;
+			if (GUILayout.Toggle(MaskToolIndex == 1, new GUIContent(i18n.MaskSelect, i18n.MaskSelectTooltip), "Button"))
+				MaskToolIndex = 1;
+			GUILayout.EndHorizontal();
+
+			if (_layoutMaskTool == 0)
+			{
+				GUILayout.BeginHorizontal();
+				GUILayout.Label(string.Format(i18n.BrushRadiusFmt, BrushRadius.ToString("F3")));
+				GUILayout.Label(i18n.ScrollHint, _labelTextRightStyle);
+				GUILayout.EndHorizontal();
+				BrushRadius = GUILayout.HorizontalSlider(BrushRadius, 0.001f, 0.5f);
+				GUILayout.BeginHorizontal();
+				GUILayout.Label(string.Format(i18n.MaskStrengthFmt, MaskStrength.ToString("F2")));
+				GUILayout.Label(i18n.MaskPaintHint, _labelTextRightStyle);
+				GUILayout.EndHorizontal();
+				MaskStrength = GUILayout.HorizontalSlider(MaskStrength, 0.01f, 1f);
+			}
+			else
+			{
+				GUILayout.Label(i18n.MaskSelectHint);
+			}
+			GUILayout.Space(5f);
+
+			GUILayout.Label(string.Format(i18n.MaskCountFmt, MaskedVertexCount));
+			GUILayout.BeginHorizontal();
+			if (GUILayout.Button(new GUIContent(i18n.MaskInvert, i18n.MaskInvertTooltip)))
+				PendingMeshRequest = MeshToolRequest.InvertMask;
+			if (GUILayout.Button(new GUIContent(i18n.MaskClear, i18n.MaskClearTooltip)))
+				PendingMeshRequest = MeshToolRequest.ClearMask;
+			GUILayout.EndHorizontal();
+			GUILayout.EndVertical();
 		}
 
 		/// Shown in place of the layer list while configuring; tinted so it reads as one menu with the toggle above.
@@ -1337,9 +1352,6 @@ namespace BlendShapeEditor
 		public DeformData ActiveDeformData;
 		public int VertexCount;
 
-		/// Size of the Mask selection, written by the overlay.
-		public int SelectedVertexCount;
-
 		/// Set by the window; the overlay carries it out on its next update.
 		public MeshToolRequest PendingMeshRequest;
 
@@ -1364,8 +1376,7 @@ namespace BlendShapeEditor
 			Layer,
 			Fill,
 			Flatten,
-			Move2D,
-			Mask
+			Move2D
 		}
 
 		public enum VertexDisplayType

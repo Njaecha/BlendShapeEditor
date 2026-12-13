@@ -44,15 +44,24 @@ namespace BlendShapeEditor
         public static string BrushMode;
         public static string GizmoMode;
 
-        // Mask and selection
-        public static string MaskTool;
-        public static string MaskToolTooltip;
-        public static string MaskBrushTooltip;
-        public static string SelectionInvert;
-        public static string SelectionInvertTooltip;
-        public static string SelectionClear;
-        public static string SelectionClearTooltip;
-        public static string SelectionActiveFmt;
+        // Mask
+        public static string MaskConfigure;
+        public static string MaskConfigureActiveFmt;
+        public static string MaskConfigureClose;
+        public static string MaskConfigureTooltip;
+        public static string MaskHeader;
+        public static string MaskPaint;
+        public static string MaskPaintTooltip;
+        public static string MaskSelect;
+        public static string MaskSelectTooltip;
+        public static string MaskStrengthFmt;
+        public static string MaskPaintHint;
+        public static string MaskSelectHint;
+        public static string MaskCountFmt;
+        public static string MaskInvert;
+        public static string MaskInvertTooltip;
+        public static string MaskClear;
+        public static string MaskClearTooltip;
 
         // Hint fragments
         public static string ScrollHint;
@@ -199,6 +208,8 @@ namespace BlendShapeEditor
         public static string HelpGizmoSoftSelection;
         public static string HelpMirrorHeader;
         public static string HelpMirror;
+        public static string HelpMaskHeader;
+        public static string HelpMask;
         public static string HelpLayersHeader;
         public static string HelpLayers;
         public static string HelpBakeHeader;

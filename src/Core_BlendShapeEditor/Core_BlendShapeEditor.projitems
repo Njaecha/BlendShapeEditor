@@ -42,7 +42,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\EditPart.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\EditSession.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\MirrorPlane.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\EditRegion.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\VertexMask.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\VertexBuffers.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\ShapeDeformer.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\BlendShapeEditorPlugin.cs" />
@@ -70,8 +70,9 @@
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\UndoContext.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\UndoStack.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\SelectionUndoEntry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\MaskUndoEntry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Enums\MeshToolRequest.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\ShapePaintOverlay.Selection.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\ShapePaintOverlay.Mask.cs" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)BlendShapeEditor\i18n\English.json" />
