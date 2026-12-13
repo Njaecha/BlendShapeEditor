@@ -339,9 +339,8 @@ namespace BlendShapeEditor
 		}
 
 		/// Masks (or with `erase`, unmasks) a vertex up to `amount`, together with its welded twins and, with
-		/// `mirror` while symmetry is on, its mirror partner (matched within Mirror Match Tolerance, like the gizmo's
-		/// mirrored selection). Painting only raises the mask and erasing only lowers it, so going over the same spot
-		/// within a stroke doesn't build up.
+		/// `mirror` while symmetry is on, the vertex nearest its mirrored position. Painting only raises the mask and
+		/// erasing only lowers it, so going over the same spot within a stroke doesn't build up.
 		private void MaskVertex(int vertex, float amount, bool erase, bool mirror = true)
 		{
 			_maskApplyAmount = amount;
@@ -350,10 +349,35 @@ namespace BlendShapeEditor
 			Vector3[] positions = _session.Positions;
 			if (!mirror || !_symmetryEnabled || _session.Grid == null || !_session.Space || positions == null || vertex >= positions.Length)
 				return;
-			if (_maskMirrorCallback == null)
-				_maskMirrorCallback = (found, distSq) => MaskWithTwins(found);
-			Vector3 mirrored = _mirrorPlane.ReflectSpacePoint(_session.Space, positions[vertex]);
-			_session.Grid.FindVerticesInRadius(mirrored, BSE.MirrorMatchTolerance.Value, _maskMirrorCallback);
+			int partner = NearestVertex(_mirrorPlane.ReflectSpacePoint(_session.Space, positions[vertex]));
+			if (partner >= 0)
+				MaskWithTwins(partner);
+		}
+
+		/// The vertex nearest `spacePoint`, or -1. The search starts at Mirror Match Tolerance and widens until it
+		/// finds one, up to 5% of the mesh size, so a slightly asymmetric mesh still finds its partner but a point
+		/// with nothing nearby (off the mesh) doesn't grab a far-away vertex.
+		private int NearestVertex(Vector3 spacePoint)
+		{
+			if (_nearestCallback == null)
+				_nearestCallback = (found, distSq) =>
+				{
+					if (distSq < _nearestDistSq)
+					{
+						_nearestDistSq = distSq;
+						_nearestIndex = found;
+					}
+				};
+			float maxRadius = Mathf.Max(_meshBoundsLocal.extents.magnitude * 0.05f, BSE.MirrorMatchTolerance.Value);
+			_nearestIndex = -1;
+			_nearestDistSq = float.MaxValue;
+			for (float radius = BSE.MirrorMatchTolerance.Value; ; radius *= 4f)
+			{
+				radius = Mathf.Min(radius, maxRadius);
+				_session.Grid.FindVerticesInRadius(spacePoint, radius, _nearestCallback);
+				if (_nearestIndex >= 0 || radius >= maxRadius)
+					return _nearestIndex;
+			}
 		}
 
 		private void MaskWithTwins(int vertex)
@@ -492,7 +516,9 @@ namespace BlendShapeEditor
 		private float[] _maskStrokeBefore;
 		private float _maskApplyAmount;
 		private bool _maskApplyErase;
-		private Action<int, float> _maskMirrorCallback;
+		private Action<int, float> _nearestCallback;
+		private int _nearestIndex;
+		private float _nearestDistSq;
 		private readonly Dictionary<int, float> _maskPaintHits = new Dictionary<int, float>();
 		private readonly List<int> _maskScratchList = new List<int>();
 	}
