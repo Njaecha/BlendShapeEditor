@@ -350,7 +350,7 @@ namespace BlendShapeEditor
                 new ConfigDescription("Distance under which vertices are welded together and treated as a single vertex for selection and movement",
                     new AcceptableValueRange<float>(0.00001f, 0.005f)));
             WeldRadius.SettingChanged += (s, e) => ShapePaintOverlay.RebuildAllWeldGroups();
-            MirrorMatchTolerance = Config.Bind("General", "Mirror Match Tolerance", 0.0002f,
+            MirrorMatchTolerance = Config.Bind("General", "Mirror Match Tolerance", 0.001f,
                 new ConfigDescription("How far from the exact mirrored position a vertex may be and still count as the mirror partner of a selected vertex in gizmo mode or a vertex masked in the mask's Select mode. The nearest vertex within this distance is used. Raise this if mirroring misses vertices on a slightly asymmetric mesh",
                     new AcceptableValueRange<float>(0.00001f, 0.01f)));
 
