@@ -166,7 +166,7 @@ namespace BlendShapeEditor
                 "Border, grid and normal arrow color of the mirror plane preview while configuring the mirror");
             MaskConfigColor = Config.Bind("Colors - Mesh", "Mask Configure Highlight", new Color(1f, 0.55f, 0.35f),
                 "Background tint of the Configure Mask button and the mask panel, and the mask brush cursor");
-            MaskFillColor = Config.Bind("Colors - Mesh", "Mask Fill", new Color(0.15f, 0.15f, 0.2f, 0.6f),
+            MaskFillColor = Config.Bind("Colors - Mesh", "Mask Fill", new Color(0.90f, 0.60f, 0.2f, 0.6f),
                 "Shading of masked faces while configuring the mask. Alpha is the opacity of a fully masked face");
             WireColorMasked = Config.Bind("Colors - Mesh", "Wire Masked", new Color(0.55f, 0.55f, 0.6f, 0.35f),
                 "Color for edges of masked (frozen) vertices");
@@ -351,7 +351,7 @@ namespace BlendShapeEditor
                     new AcceptableValueRange<float>(0.00001f, 0.005f)));
             WeldRadius.SettingChanged += (s, e) => ShapePaintOverlay.RebuildAllWeldGroups();
             MirrorMatchTolerance = Config.Bind("General", "Mirror Match Tolerance", 0.0002f,
-                new ConfigDescription("How far from the exact mirrored position a vertex may be and still count as the mirror partner of a selected vertex in gizmo mode or a vertex masked in the mask's Select mode (which takes the nearest one). Raise this if mirroring misses vertices on a slightly asymmetric mesh",
+                new ConfigDescription("How far from the exact mirrored position a vertex may be and still count as the mirror partner of a selected vertex in gizmo mode or a vertex masked in the mask's Select mode. The nearest vertex within this distance is used. Raise this if mirroring misses vertices on a slightly asymmetric mesh",
                     new AcceptableValueRange<float>(0.00001f, 0.01f)));
 
             ShowWeldedVertexColor = Config.Bind("General", "Show Welded Vertex Color", true,

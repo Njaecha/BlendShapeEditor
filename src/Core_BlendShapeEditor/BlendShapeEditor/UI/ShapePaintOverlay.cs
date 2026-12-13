@@ -1963,19 +1963,16 @@ namespace BlendShapeEditor
 			if (_symmetryEnabled && _gizmo.HasTarget && _session.Grid != null)
 			{
 				var mirrorIndices = new HashSet<int>();
-				SpatialHashGrid grid = _session.Grid;
 				Transform space = _session.Space;
-				float tolerance = BSE.MirrorMatchTolerance.Value;
 				HashSet<int> selected = targetIndices;
 				foreach (int idx in selected)
 				{
 					if (idx < 0 || idx >= vertices.Length) continue;
-					Vector3 mirrorPos = _mirrorPlane.ReflectSpacePoint(space, vertices[idx]);
-					grid.FindVerticesInRadius(mirrorPos, tolerance, (found, distSq) =>
-					{
-						if (!selected.Contains(found))
-							mirrorIndices.Add(found);
-					});
+					// The nearest vertex within Mirror Match Tolerance, so a larger tolerance for an asymmetric
+					// mesh doesn't pull in neighbors of the actual partner.
+					int partner = NearestVertex(_mirrorPlane.ReflectSpacePoint(space, vertices[idx]));
+					if (partner >= 0 && !selected.Contains(partner))
+						mirrorIndices.Add(partner);
 				}
 				_gizmo.SetMirrorTarget(mirrorIndices);
 			}
