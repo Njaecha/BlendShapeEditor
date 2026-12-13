@@ -354,9 +354,7 @@ namespace BlendShapeEditor
 				MaskWithTwins(partner);
 		}
 
-		/// The vertex nearest `spacePoint`, or -1. The search starts at Mirror Match Tolerance and widens until it
-		/// finds one, up to 5% of the mesh size, so a slightly asymmetric mesh still finds its partner but a point
-		/// with nothing nearby (off the mesh) doesn't grab a far-away vertex.
+		/// The vertex nearest `spacePoint` within Mirror Match Tolerance, or -1.
 		private int NearestVertex(Vector3 spacePoint)
 		{
 			if (_nearestCallback == null)
@@ -368,16 +366,10 @@ namespace BlendShapeEditor
 						_nearestIndex = found;
 					}
 				};
-			float maxRadius = Mathf.Max(_meshBoundsLocal.extents.magnitude * 0.05f, BSE.MirrorMatchTolerance.Value);
 			_nearestIndex = -1;
 			_nearestDistSq = float.MaxValue;
-			for (float radius = BSE.MirrorMatchTolerance.Value; ; radius *= 4f)
-			{
-				radius = Mathf.Min(radius, maxRadius);
-				_session.Grid.FindVerticesInRadius(spacePoint, radius, _nearestCallback);
-				if (_nearestIndex >= 0 || radius >= maxRadius)
-					return _nearestIndex;
-			}
+			_session.Grid.FindVerticesInRadius(spacePoint, BSE.MirrorMatchTolerance.Value, _nearestCallback);
+			return _nearestIndex;
 		}
 
 		private void MaskWithTwins(int vertex)

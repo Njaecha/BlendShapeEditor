@@ -351,7 +351,7 @@ namespace BlendShapeEditor
                     new AcceptableValueRange<float>(0.00001f, 0.005f)));
             WeldRadius.SettingChanged += (s, e) => ShapePaintOverlay.RebuildAllWeldGroups();
             MirrorMatchTolerance = Config.Bind("General", "Mirror Match Tolerance", 0.0002f,
-                new ConfigDescription("How far from the exact mirrored position a vertex may be and still count as the mirror partner of a selected vertex in gizmo mode. Raise this if mirroring misses vertices on a slightly asymmetric mesh",
+                new ConfigDescription("How far from the exact mirrored position a vertex may be and still count as the mirror partner of a selected vertex in gizmo mode or a vertex masked in the mask's Select mode (which takes the nearest one). Raise this if mirroring misses vertices on a slightly asymmetric mesh",
                     new AcceptableValueRange<float>(0.00001f, 0.01f)));
 
             ShowWeldedVertexColor = Config.Bind("General", "Show Welded Vertex Color", true,
