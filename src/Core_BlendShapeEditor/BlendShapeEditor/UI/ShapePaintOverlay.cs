@@ -302,6 +302,7 @@ namespace BlendShapeEditor
 			*/
 
 			var parts = new List<EditPart>();
+			bool physicsPicking = BSE.PhysicsPicking.Value;
 			foreach (Renderer renderer in renderers)
 			{
 				ShapeDeformer deformer = renderer.GetComponent<ShapeDeformer>();
@@ -325,7 +326,7 @@ namespace BlendShapeEditor
 						break;
 					}
 				}
-				parts.Add(EditPart.Create(renderer, deformer));
+				parts.Add(EditPart.Create(renderer, deformer, physicsPicking));
 			}
 			Window.PreviewWeight = 1f;
 			Window.SyncPreviewWithLiveWeight = false;
@@ -659,6 +660,9 @@ namespace BlendShapeEditor
 			_hoverVertexIndex = -1;
 			_vertsUploadDirty = true;
 			_wireMeshIds = null;
+			_wireSourceVersions = null;
+			_wireSourceMatrices = null;
+			_cullValid = false;
 			DestroyWireParts();
 			StudioUndoBridge.ClearBSECommands();
 			_undoStack = null;
@@ -1137,7 +1141,8 @@ namespace BlendShapeEditor
 			if (_edges != null && _wireVerts != null && _lineIndexBuffer != null
 				&& _wireTris != null && _triFrontFacing != null && _vertexVisible != null
 				&& _triFrontFacing.Length == _wireTris.Length / 3
-				&& _vertexVisible.Length == _wireVerts.Length)
+				&& _vertexVisible.Length == _wireVerts.Length
+				&& CullInputsChanged(main.transform.position))
 			{
 				Vector3 camPos = main.transform.position;
 
@@ -1212,6 +1217,21 @@ namespace BlendShapeEditor
 			// so the drag neither flickers over vertices nor selects one on release
 			if (_gizmo != null && _gizmo.IsDragging) _hoverVertexIndex = -1;
 			else if (!Input.IsCamControlNow) UpdateHoverVertex(main, InputHelper.MousePosition);
+		}
+
+		/// Facing depends only on the wire vertices and the camera position (not its rotation), and the edge list
+		/// on the cull mode, so the cull pass can be skipped while none of them moved. Records the new inputs.
+		private bool CullInputsChanged(Vector3 camPos)
+		{
+			bool cullWire = Window == null || Window.WireframeDisplayMode == ShapeEditorWindow.WireframeDisplayType.BackfaceCulling;
+			if (_cullValid && _cullWireVersion == _wireVersion && _cullWireMode == cullWire
+			    && _cullCamPos.x == camPos.x && _cullCamPos.y == camPos.y && _cullCamPos.z == camPos.z)
+				return false;
+			_cullValid = true;
+			_cullWireVersion = _wireVersion;
+			_cullWireMode = cullWire;
+			_cullCamPos = camPos;
+			return true;
 		}
 
 		private void UpdateHoverVertex(Camera cam, Vector2 screenMousePos)
@@ -2393,30 +2413,59 @@ namespace BlendShapeEditor
 				_edges = null;
 				_triFrontFacing = null;
 				_vertexVisible = null;
+				_wireSourceVersions = null;
 				return;
 			}
 			bool meshChanged = _wireTris == null || _wireMeshIds == null || _wireMeshIds.Length != parts.Count;
 			for (var p = 0; !meshChanged && p < parts.Count; p++)
 				meshChanged = _wireMeshIds[p] != parts[p].Deformer.DisplayMesh.GetInstanceID();
 			int vCount = _session.VertexCount;
+			bool forceAll = meshChanged;
 			if (_wireVerts == null || _wireVerts.Length != vCount)
 			{
 				_wireVerts = new Vector3[vCount];
-				_vertsUploadDirty = true;
+				forceAll = true;
 			}
 			if (_vertexVisible == null || _vertexVisible.Length != vCount)
 				_vertexVisible = new bool[vCount];
-			// Live deformers change every frame (brushing/animation), so always retransform.
-			foreach (EditPart part in parts)
+			if (_wireSourceVersions == null || _wireSourceVersions.Length != parts.Count)
 			{
-				// Read vertices into pre-allocated list to avoid allocation from mesh.vertices property
-				part.Deformer.DisplayMesh.GetVertices(_vertexReadback);
-				Matrix4x4 l2w = part.Deformer.DisplayTransform.localToWorldMatrix;
-				int count = Mathf.Min(_vertexReadback.Count, part.VertexCount);
+				_wireSourceVersions = new int[parts.Count];
+				_wireSourceMatrices = new Matrix4x4[parts.Count];
+				forceAll = true;
+			}
+			// Retransform only the parts whose display vertices (DisplayVersion) or world placement changed.
+			var anyChanged = false;
+			for (var p = 0; p < parts.Count; p++)
+			{
+				EditPart part = parts[p];
+				ShapeDeformer deformer = part.Deformer;
+				Vector3[] source = deformer.DisplayVertices;
+				int version = deformer.DisplayVersion;
+				Matrix4x4 l2w = deformer.DisplayTransform.localToWorldMatrix;
+				if (!forceAll && source != null && version == _wireSourceVersions[p] && SameMatrix(l2w, _wireSourceMatrices[p]))
+					continue;
+				_wireSourceVersions[p] = version;
+				_wireSourceMatrices[p] = l2w;
+				anyChanged = true;
+				int count;
+				if (source != null)
+				{
+					count = Mathf.Min(source.Length, part.VertexCount);
+					for (var i = 0; i < count; i++)
+						_wireVerts[part.Offset + i] = l2w.MultiplyPoint3x4(source[i]);
+					continue;
+				}
+				// Not tracked (shouldn't happen while a part holds tracking): read the mesh back.
+				deformer.DisplayMesh.GetVertices(_vertexReadback);
+				count = Mathf.Min(_vertexReadback.Count, part.VertexCount);
 				for (var i = 0; i < count; i++)
 					_wireVerts[part.Offset + i] = l2w.MultiplyPoint3x4(_vertexReadback[i]);
 			}
+			if (!anyChanged)
+				return;
 			_vertsUploadDirty = true;
+			_wireVersion++;
 			// Rebuild cull results since verts moved
 			_culledVisibleCount = 0;
 			if (!meshChanged) return;
@@ -2450,6 +2499,15 @@ namespace BlendShapeEditor
 			}
 			_vertsUploadDirty = true;
 			_wireColorsDirty = true;
+		}
+
+		/// Exact element-wise comparison; Matrix4x4's == is approximate and its Equals boxes on older Unity.
+		private static bool SameMatrix(Matrix4x4 a, Matrix4x4 b)
+		{
+			return a.m00 == b.m00 && a.m01 == b.m01 && a.m02 == b.m02 && a.m03 == b.m03
+			       && a.m10 == b.m10 && a.m11 == b.m11 && a.m12 == b.m12 && a.m13 == b.m13
+			       && a.m20 == b.m20 && a.m21 == b.m21 && a.m22 == b.m22 && a.m23 == b.m23
+			       && a.m30 == b.m30 && a.m31 == b.m31 && a.m32 == b.m32 && a.m33 == b.m33;
 		}
 
 		private void OnGUI()
@@ -2651,6 +2709,16 @@ namespace BlendShapeEditor
 		private bool[] _triFrontFacing;
 		private bool[] _vertexVisible;
 		private int[] _wireMeshIds;
+		// Per part: the DisplayVersion and DisplayTransform matrix _wireVerts was last built from.
+		private int[] _wireSourceVersions;
+		private Matrix4x4[] _wireSourceMatrices;
+		// Bumped whenever _wireVerts or the wire topology changes; the cull pass re-runs only when this,
+		// the camera position or the cull mode moved since its last run.
+		private int _wireVersion;
+		private bool _cullValid;
+		private int _cullWireVersion;
+		private Vector3 _cullCamPos;
+		private bool _cullWireMode;
 		private float _refreshTimer;
 		private const float ColliderRefreshInterval = 0.5f;
 		private WireEdge[] _edges;

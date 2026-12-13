@@ -37,6 +37,35 @@ namespace BlendShapeEditor
 		public Mesh DisplayMesh => _displayMesh;
 
 		public Transform DisplayTransform => _displayGo ? _displayGo.transform : null;
+
+		/// While anyone holds tracking (AcquireDisplayTracking), the deformer keeps a copy of the vertices it last
+		/// wrote to DisplayMesh (DisplayVertices) and bumps DisplayVersion whenever they differ from the previous
+		/// write. Edit tooling uses this instead of reading the mesh back, and skips its own work entirely while the
+		/// version stands still. Off by default so playback outside the editor doesn't pay for the comparison.
+		/// Reference counted, because a new edit session's parts are created before the old session's are cleaned up.
+		public void AcquireDisplayTracking()
+		{
+			if (_displayTrackingRefs++ > 0 || !_displayMesh)
+				return;
+			var readback = new List<Vector3>();
+			_displayMesh.GetVertices(readback);
+			VertexBuffers.CopyInto(readback, ref _trackedDisplayVertices);
+			DisplayVersion++;
+		}
+
+		public void ReleaseDisplayTracking()
+		{
+			if (_displayTrackingRefs == 0 || --_displayTrackingRefs > 0)
+				return;
+			_trackedDisplayVertices = null;
+		}
+
+		/// The vertices last written to DisplayMesh (DisplayTransform space), or null when not tracking.
+		/// Owned by the deformer: read it, don't keep or modify it.
+		public Vector3[] DisplayVertices => _displayTrackingRefs > 0 ? _trackedDisplayVertices : null;
+
+		/// Increases whenever DisplayVertices changes. Only meaningful while tracking is held.
+		public int DisplayVersion { get; private set; }
 		
 		internal List<string> ExistingBlendShapeNames = new List<string>();
 
@@ -495,6 +524,8 @@ namespace BlendShapeEditor
 
 			bool hasValidNormals = workingNormals != null && workingNormals.Length == workingVerts.Length;
 			_displayMesh.vertices = workingVerts;
+			if (_displayTrackingRefs > 0 && VertexBuffers.Update(workingVerts, ref _trackedDisplayVertices))
+				DisplayVersion++;
 			if (hasValidNormals)
 				_displayMesh.normals = workingNormals;
 			else
@@ -984,6 +1015,8 @@ namespace BlendShapeEditor
 
 		// --- Misc ---
 		private int _sourceMeshId;                     // GetInstanceID() of the mesh at Init time; detects hot-swap
+		private int _displayTrackingRefs;
+		private Vector3[] _trackedDisplayVertices;     // copy of the last vertices written to _displayMesh, see AcquireDisplayTracking
 		private List<Vector3> _bakedVertsList;         // reused list for BakeMesh vertex readback (avoids array alloc)
 		private List<Vector3> _bakedNormalsList;       // reused list for BakeMesh normal readback
 		private Vector3[] _cachedFinalDeltas;          // DeformData.GetDisplayDelta() for this frame (shared buffer, read-only)

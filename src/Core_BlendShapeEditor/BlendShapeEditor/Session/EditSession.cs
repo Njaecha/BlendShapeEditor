@@ -79,6 +79,25 @@ namespace BlendShapeEditor
 			Mask.Reset(VertexCount);
 			BuildRestTopology();
 			RebuildCombined();
+			_usePhysicsPicking = true;
+			foreach (EditPart part in _parts)
+				_usePhysicsPicking &= part.UsesCollider;
+			if (!_usePhysicsPicking)
+				_bvh.Build(TrianglesWithinRange(RestTriangles, VertexCount), _positions);
+		}
+
+		/// `triangles` if every index is a valid vertex, otherwise null (nothing to pick rather than a crash).
+		private static int[] TrianglesWithinRange(int[] triangles, int vertexCount)
+		{
+			if (triangles == null)
+				return null;
+			foreach (int index in triangles)
+				if (index < 0 || index >= vertexCount)
+				{
+					BlendShapeEditorPlugin.Logger.LogWarning("EditSession: triangle indices exceed the vertex count; picking disabled");
+					return null;
+				}
+			return triangles;
 		}
 
 		public void RefreshFromDisplayMeshes()
@@ -89,11 +108,32 @@ namespace BlendShapeEditor
 
 			// A lone part in the session's own space is copied into the combined arrays verbatim, so only its
 			// vertices can change the result. With several parts the transforms between them can move too.
-			if (changed || _positions == null || !CombinedDependsOnVerticesOnly)
+			if (changed || _positions == null || (!CombinedDependsOnVerticesOnly && PartPlacementChanged()))
 				RebuildCombined();
 		}
 
 		private bool CombinedDependsOnVerticesOnly => _parts.Count == 1 && _parts[0].Transform == Space;
+
+		/// Whether any part moved relative to Space since RebuildCombined last ran.
+		private bool PartPlacementChanged()
+		{
+			if (_partToSpace == null || _partToSpace.Length != _parts.Count)
+				return true;
+			Matrix4x4 worldToSpace = Space ? Space.worldToLocalMatrix : Matrix4x4.identity;
+			for (var p = 0; p < _parts.Count; p++)
+			{
+				Transform t = _parts[p].Transform;
+				if (!t)
+					continue;
+				Matrix4x4 a = worldToSpace * t.localToWorldMatrix;
+				Matrix4x4 b = _partToSpace[p];
+				if (a.m00 != b.m00 || a.m01 != b.m01 || a.m02 != b.m02 || a.m03 != b.m03
+				    || a.m10 != b.m10 || a.m11 != b.m11 || a.m12 != b.m12 || a.m13 != b.m13
+				    || a.m20 != b.m20 || a.m21 != b.m21 || a.m22 != b.m22 || a.m23 != b.m23)
+					return true;
+			}
+			return false;
+		}
 
 		public void RefreshByBaking()
 		{
@@ -153,22 +193,19 @@ namespace BlendShapeEditor
 
 		public bool Raycast(Ray ray, out Vector3 hitPoint, out Vector3 hitNormal)
 		{
-			bool found = RaycastNearest(ray, out RaycastHit hit);
-			hitPoint = found ? hit.point : Vector3.zero;
-			hitNormal = found ? hit.normal : Vector3.up;
-			return found;
+			return RaycastNearest(ray, out hitPoint, out hitNormal, out _);
 		}
 
 		public BrushResult BrushSelect(Ray mouseRay)
 		{
-			if (!HasTarget || !Space || !RaycastNearest(mouseRay, out RaycastHit hit))
+			if (!HasTarget || !Space || !RaycastNearest(mouseRay, out Vector3 hitPoint, out Vector3 hitNormal, out _))
 				return null;
 
 			Dictionary<int, float> affected = _brushResultCache.AffectedVertices;
 			affected.Clear();
-			_brushResultCache.HitPoint = hit.point;
-			_brushResultCache.HitNormal = hit.normal;
-			CollectInRadius(Space.InverseTransformPoint(hit.point), affected);
+			_brushResultCache.HitPoint = hitPoint;
+			_brushResultCache.HitNormal = hitNormal;
+			CollectInRadius(Space.InverseTransformPoint(hitPoint), affected);
 			return _brushResultCache;
 		}
 
@@ -222,14 +259,7 @@ namespace BlendShapeEditor
 			if (affected.Count == 0)
 				return null;
 
-			Vector3 hitPoint;
-			Vector3 hitNormal;
-			if (RaycastNearest(worldRay, out RaycastHit hit))
-			{
-				hitPoint = hit.point;
-				hitNormal = hit.normal;
-			}
-			else
+			if (!RaycastNearest(worldRay, out Vector3 hitPoint, out Vector3 hitNormal, out _))
 			{
 				float depth = weightSum > 0.0001f ? depthSum / weightSum : alongSum / affected.Count;
 				hitPoint = Space.TransformPoint(origin + dir * depth);
@@ -352,6 +382,8 @@ namespace BlendShapeEditor
 			Space = null;
 			_positions = null;
 			_normals = null;
+			_partToSpace = null;
+			_bvh.Build(null, null);
 			_grid = null;
 			RestTriangles = null;
 			RestPositions = null;
@@ -363,39 +395,68 @@ namespace BlendShapeEditor
 		/// The face under `ray` as a global face index (see FaceCount), or -1.
 		public int RaycastFace(Ray ray, out Vector3 hitPoint, out Vector3 hitNormal)
 		{
-			int face = -1;
-			hitPoint = Vector3.zero;
-			hitNormal = Vector3.up;
-			if (!RaycastNearest(ray, out RaycastHit hit, out EditPart part))
-				return face;
-			hitPoint = hit.point;
-			hitNormal = hit.normal;
-			if (hit.triangleIndex >= 0 && hit.triangleIndex < part.FaceCount)
-				face = part.FaceOffset + hit.triangleIndex;
+			RaycastNearest(ray, out hitPoint, out hitNormal, out int face);
 			return face;
 		}
 
-		private bool RaycastNearest(Ray ray, out RaycastHit best)
+		/// Nearest front face hit by `ray`: world-space point and face normal, and the global face index
+		/// (-1 when there's no hit, or when the physics path can't map its triangle to one).
+		private bool RaycastNearest(Ray ray, out Vector3 point, out Vector3 normal, out int face)
 		{
-			return RaycastNearest(ray, out best, out _);
+			point = Vector3.zero;
+			normal = Vector3.up;
+			face = -1;
+			return _usePhysicsPicking
+				? RaycastColliders(ray, ref point, ref normal, ref face)
+				: RaycastTree(ray, ref point, ref normal, ref face);
 		}
 
-		private bool RaycastNearest(Ray ray, out RaycastHit best, out EditPart bestPart)
+		private bool RaycastTree(Ray ray, ref Vector3 point, ref Vector3 normal, ref int face)
 		{
-			best = default(RaycastHit);
-			bestPart = null;
-			var found = false;
+			if (!Space || _positions == null || RestTriangles == null)
+				return false;
+			// Cast in Space's local frame. The direction is left unnormalized there, so the hit parameter is
+			// still a world distance along the (unit) world ray.
+			Matrix4x4 worldToSpace = Space.worldToLocalMatrix;
+			Vector3 origin = worldToSpace.MultiplyPoint3x4(ray.origin);
+			Vector3 dir = worldToSpace.MultiplyVector(ray.direction);
+			Matrix4x4 spaceToWorld = Space.localToWorldMatrix;
+			// A mirroring transform flips the winding as seen in world space, so front faces flip too.
+			bool mirrored = spaceToWorld.determinant < 0f;
+			if (!_bvh.Raycast(_positions, origin, dir, MaxPickDistance, mirrored, out int hitFace, out float t, out _, out _))
+				return false;
+
+			face = hitFace;
+			point = ray.origin + ray.direction * t;
+			int i = hitFace * 3;
+			Vector3 a = spaceToWorld.MultiplyPoint3x4(_positions[RestTriangles[i]]);
+			Vector3 b = spaceToWorld.MultiplyPoint3x4(_positions[RestTriangles[i + 1]]);
+			Vector3 c = spaceToWorld.MultiplyPoint3x4(_positions[RestTriangles[i + 2]]);
+			Vector3 n = Vector3.Cross(b - a, c - a).normalized;
+			normal = mirrored ? -n : n;
+			return true;
+		}
+
+		private bool RaycastColliders(Ray ray, ref Vector3 point, ref Vector3 normal, ref int face)
+		{
+			RaycastHit best = default(RaycastHit);
+			EditPart bestPart = null;
 			foreach (EditPart part in _parts)
 			{
 				if (!part.Raycast(ray, out RaycastHit hit))
 					continue;
-				if (found && hit.distance >= best.distance)
+				if (bestPart != null && hit.distance >= best.distance)
 					continue;
 				best = hit;
 				bestPart = part;
-				found = true;
 			}
-			return found;
+			if (bestPart == null)
+				return false;
+			point = best.point;
+			normal = best.normal;
+			if (best.triangleIndex >= 0 && best.triangleIndex < bestPart.FaceCount)
+				face = bestPart.FaceOffset + best.triangleIndex;
+			return true;
 		}
 
 		private void CollectInRadius(Vector3 spacePoint, Dictionary<int, float> affected)
@@ -427,6 +488,14 @@ namespace BlendShapeEditor
 				_normals = new Vector3[VertexCount];
 
 			Matrix4x4 worldToSpace = Space ? Space.worldToLocalMatrix : Matrix4x4.identity;
+			if (_partToSpace == null || _partToSpace.Length != _parts.Count)
+				_partToSpace = new Matrix4x4[_parts.Count];
+			for (var p = 0; p < _parts.Count; p++)
+			{
+				Transform t = _parts[p].Transform;
+				if (t)
+					_partToSpace[p] = worldToSpace * t.localToWorldMatrix;
+			}
 			foreach (EditPart part in _parts)
 			{
 				Vector3[] verts = part.LocalVertices;
@@ -444,7 +513,7 @@ namespace BlendShapeEditor
 						System.Array.Copy(norms, 0, _normals, offset, count);
 					continue;
 				}
-				Matrix4x4 m = worldToSpace * part.ColliderTransform.localToWorldMatrix;
+				Matrix4x4 m = worldToSpace * part.Transform.localToWorldMatrix;
 				for (var i = 0; i < count; i++)
 				{
 					_positions[offset + i] = m.MultiplyPoint3x4(verts[i]);
@@ -453,6 +522,7 @@ namespace BlendShapeEditor
 				}
 			}
 
+			_bvh.MarkDirty();
 			if (VertexCount == 0)
 			{
 				_grid = null;
@@ -480,6 +550,7 @@ namespace BlendShapeEditor
 						continue;
 					}
 					int offset = part.Offset;
+					part.TopologyMeshId = mesh.GetInstanceID();
 					part.FaceOffset = triangles.Count / 3;
 					int[] partTriangles = mesh.triangles;
 					part.FaceCount = partTriangles.Length / 3;
@@ -515,6 +586,10 @@ namespace BlendShapeEditor
 		private readonly HashSet<int> _selectedVertices = new HashSet<int>();
 		private Vector3[] _positions;
 		private Vector3[] _normals;
+		private Matrix4x4[] _partToSpace;  // each part's renderer-to-Space matrix as of the last RebuildCombined
+		private readonly TriangleBvh _bvh = new TriangleBvh();  // over RestTriangles at _positions; picking unless _usePhysicsPicking
+		private bool _usePhysicsPicking;
+		private const float MaxPickDistance = 1000f;
 		private SpatialHashGrid _grid;
 		private readonly BrushResult _brushResultCache = new BrushResult
 		{

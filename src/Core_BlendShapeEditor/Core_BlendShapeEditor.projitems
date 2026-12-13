@@ -53,6 +53,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\EditSession.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\MirrorPlane.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\VertexMask.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\TriangleBvh.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Session\VertexBuffers.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\ShapeDeformer.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\BlendShapeEditorPlugin.cs" />

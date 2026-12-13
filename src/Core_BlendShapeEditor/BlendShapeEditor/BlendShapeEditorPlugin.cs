@@ -33,6 +33,7 @@ namespace BlendShapeEditor
         public static BlendShapeEditorPlugin Instance;
 
         public static ConfigEntry<bool> ShowDebuggingControls { get; private set; }
+        public static ConfigEntry<bool> PhysicsPicking { get; private set; }
         
         public static ConfigEntry<float> DefaultBrushRadius { get; private set; }
         public static ConfigEntry<float> BrushRadiusScrollMod { get; private set; }
@@ -131,6 +132,8 @@ namespace BlendShapeEditor
 
             ShowDebuggingControls = Config.Bind("Debug", "Show", false,
                 "Shows extra controls and buttons for debugging and diagnostics purposes.");
+            PhysicsPicking = Config.Bind("Debug", "Physics Picking", false,
+                "Pick the mesh under the cursor with a PhysX MeshCollider (re-cooked whenever the mesh moves) instead of the built-in triangle tree. For comparison and troubleshooting; takes effect the next time edit mode is entered.");
             
             #region Colors
 

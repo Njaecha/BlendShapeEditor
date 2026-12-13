@@ -4,11 +4,20 @@ using UnityEngine;
 
 namespace BlendShapeEditor
 {
+	/// Hashed uniform grid over a vertex array. Stored flat: vertex indices sorted by cell in _cellItems, and
+	/// _cellLookup maps a cell key to a slot whose run is _cellItems[_cellStart[slot] .. _cellStart[slot + 1]).
+	/// Rebuilding reuses every buffer, so a grid rebuilt whenever the mesh moves produces no garbage once it has
+	/// grown to the mesh size.
 	public class SpatialHashGrid
 	{
-		private Dictionary<long, List<int>> _grid;
+		private readonly Dictionary<long, int> _cellLookup = new Dictionary<long, int>();
+		private int[] _cellStart;
+		private int[] _cellItems;
+		private int[] _slotOfVertex;
+		private int[] _fillCursor;
 		private Vector3[] _vertices;
 		private float _invCell;
+		private bool _built;
 
 		public SpatialHashGrid(Vector3[] vertices, Bounds bounds)
 		{
@@ -18,62 +27,73 @@ namespace BlendShapeEditor
 		public void Rebuild(Vector3[] vertices, Bounds bounds)
 		{
 			_vertices = vertices;
+			_cellLookup.Clear();
+			_built = false;
 			if (vertices == null || vertices.Length == 0)
-			{
-				_grid = null;
 				return;
-			}
 
 			int vertexCount = vertices.Length;
 			float cellSize = Mathf.Max(bounds.size.magnitude / Mathf.Sqrt((float)vertexCount), 0.0001f);
 			_invCell = 1f / cellSize;
 
-			if (_grid != null)
-			{
-				foreach (List<int> cell in _grid.Values)
-					cell.Clear();
-				_grid.Clear();
-			}
-			else
-			{
-				_grid = new Dictionary<long, List<int>>();
-			}
+			EnsureLength(ref _slotOfVertex, vertexCount);
+			EnsureLength(ref _cellItems, vertexCount);
+			EnsureLength(ref _cellStart, vertexCount + 1);
+			EnsureLength(ref _fillCursor, vertexCount);
 
+			// Pass 1: assign each vertex its cell's slot and count the slot sizes (stored one slot ahead).
+			var slotCount = 0;
 			for (var i = 0; i < vertexCount; i++)
 			{
 				long key = HashKey(vertices[i], _invCell);
-				List<int> cell;
-				if (!_grid.TryGetValue(key, out cell))
+				if (!_cellLookup.TryGetValue(key, out int slot))
 				{
-					cell = new List<int>();
-					_grid[key] = cell;
+					slot = slotCount++;
+					_cellLookup.Add(key, slot);
+					_cellStart[slot + 1] = 0;
 				}
-				cell.Add(i);
+				_slotOfVertex[i] = slot;
+				_cellStart[slot + 1]++;
 			}
+
+			// Prefix sum: _cellStart[s] becomes the start of slot s, _cellStart[slotCount] the total.
+			_cellStart[0] = 0;
+			for (var s = 1; s <= slotCount; s++)
+				_cellStart[s] += _cellStart[s - 1];
+
+			// Pass 2: scatter. Walking vertices in order keeps each cell's run ascending, as the lists were.
+			Array.Copy(_cellStart, _fillCursor, slotCount);
+			for (var i = 0; i < vertexCount; i++)
+				_cellItems[_fillCursor[_slotOfVertex[i]]++] = i;
+
+			_built = true;
 		}
 
 		public void FindVerticesInRadius(Vector3 queryPos, float radius, Action<int, float> callback)
 		{
-			if (_grid == null || _vertices == null)
+			if (!_built || _vertices == null)
 				return;
 
+			Vector3[] vertices = _vertices;
+			float qx = queryPos.x, qy = queryPos.y, qz = queryPos.z;
 			float radiusSq = radius * radius;
 			int cellRadius = Mathf.CeilToInt(radius * _invCell);
 			// If the grid is too small, just iterate over all vertices.
 			int cellSpan = cellRadius * 2 + 1;
-			if (cellSpan * cellSpan * cellSpan > _vertices.Length)
+			if (cellSpan * cellSpan * cellSpan > vertices.Length)
 			{
-				for (int i = 0; i < _vertices.Length; i++)
+				for (var i = 0; i < vertices.Length; i++)
 				{
-					float distSq = (_vertices[i] - queryPos).sqrMagnitude;
+					float dx = vertices[i].x - qx, dy = vertices[i].y - qy, dz = vertices[i].z - qz;
+					float distSq = dx * dx + dy * dy + dz * dz;
 					if (distSq <= radiusSq)
 						callback(i, distSq);
 				}
 				return;
 			}
-			int cellX = Mathf.FloorToInt(queryPos.x * _invCell);
-			int cellY = Mathf.FloorToInt(queryPos.y * _invCell);
-			int cellZ = Mathf.FloorToInt(queryPos.z * _invCell);
+			int cellX = Mathf.FloorToInt(qx * _invCell);
+			int cellY = Mathf.FloorToInt(qy * _invCell);
+			int cellZ = Mathf.FloorToInt(qz * _invCell);
 
 			for (int i = -cellRadius; i <= cellRadius; i++)
 			{
@@ -81,11 +101,13 @@ namespace BlendShapeEditor
 				{
 					for (int k = -cellRadius; k <= cellRadius; k++)
 					{
-						long key = (cellX + i) * 73856093L ^ (cellY + j) * 19349663L ^ (cellZ + k) * 83492791L;
-						if (!_grid.TryGetValue(key, out List<int> cell)) continue;
-						foreach (int vertexIndex in cell)
+						if (!TryGetCell(CellKey(cellX + i, cellY + j, cellZ + k), out int start, out int end))
+							continue;
+						for (int c = start; c < end; c++)
 						{
-							float distSq = (_vertices[vertexIndex] - queryPos).sqrMagnitude;
+							int vertexIndex = _cellItems[c];
+							float dx = vertices[vertexIndex].x - qx, dy = vertices[vertexIndex].y - qy, dz = vertices[vertexIndex].z - qz;
+							float distSq = dx * dx + dy * dy + dz * dz;
 							if (distSq <= radiusSq)
 								callback(vertexIndex, distSq);
 						}
@@ -96,14 +118,16 @@ namespace BlendShapeEditor
 
 		public int FindNearest(Vector3 queryPos)
 		{
-			if (_grid == null || _vertices == null)
+			if (!_built || _vertices == null)
 				return -1;
 
+			Vector3[] vertices = _vertices;
+			float qx = queryPos.x, qy = queryPos.y, qz = queryPos.z;
 			int result = -1;
 			var bestDistSq = float.MaxValue;
-			int cellX = Mathf.FloorToInt(queryPos.x * _invCell);
-			int cellY = Mathf.FloorToInt(queryPos.y * _invCell);
-			int cellZ = Mathf.FloorToInt(queryPos.z * _invCell);
+			int cellX = Mathf.FloorToInt(qx * _invCell);
+			int cellY = Mathf.FloorToInt(qy * _invCell);
+			int cellZ = Mathf.FloorToInt(qz * _invCell);
 
 			for (int i = -1; i <= 1; i++)
 			{
@@ -111,11 +135,13 @@ namespace BlendShapeEditor
 				{
 					for (int k = -1; k <= 1; k++)
 					{
-						long key = (cellX + i) * 73856093L ^ (cellY + j) * 19349663L ^ (cellZ + k) * 83492791L;
-						if (!_grid.TryGetValue(key, out List<int> cell)) continue;
-						foreach (int vertexIndex in cell)
+						if (!TryGetCell(CellKey(cellX + i, cellY + j, cellZ + k), out int start, out int end))
+							continue;
+						for (int c = start; c < end; c++)
 						{
-							float distSq = (_vertices[vertexIndex] - queryPos).sqrMagnitude;
+							int vertexIndex = _cellItems[c];
+							float dx = vertices[vertexIndex].x - qx, dy = vertices[vertexIndex].y - qy, dz = vertices[vertexIndex].z - qz;
+							float distSq = dx * dx + dy * dy + dz * dz;
 							if (!(distSq < bestDistSq)) continue;
 							bestDistSq = distSq;
 							result = vertexIndex;
@@ -128,7 +154,7 @@ namespace BlendShapeEditor
 
 		public void FindVerticesInBounds(Vector3 min, Vector3 max, Action<int> callback)
 		{
-			if (_grid == null || _vertices == null)
+			if (!_built || _vertices == null)
 				return;
 
 			int minCellX = Mathf.FloorToInt(min.x * _invCell);
@@ -144,21 +170,41 @@ namespace BlendShapeEditor
 				{
 					for (int k = minCellZ; k <= maxCellZ; k++)
 					{
-						long key = i * 73856093L ^ j * 19349663L ^ k * 83492791L;
-						if (!_grid.TryGetValue(key, out List<int> cell)) continue;
-						foreach (int t in cell)
-							callback(t);
+						if (!TryGetCell(CellKey(i, j, k), out int start, out int end))
+							continue;
+						for (int c = start; c < end; c++)
+							callback(_cellItems[c]);
 					}
 				}
 			}
 		}
 
+		private bool TryGetCell(long key, out int start, out int end)
+		{
+			if (!_cellLookup.TryGetValue(key, out int slot))
+			{
+				start = end = 0;
+				return false;
+			}
+			start = _cellStart[slot];
+			end = _cellStart[slot + 1];
+			return true;
+		}
+
+		private static void EnsureLength(ref int[] buffer, int length)
+		{
+			if (buffer == null || buffer.Length < length)
+				buffer = new int[length];
+		}
+
+		private static long CellKey(int x, int y, int z)
+		{
+			return x * 73856093L ^ y * 19349663L ^ z * 83492791L;
+		}
+
 		private static long HashKey(Vector3 pos, float invCell)
 		{
-			var cx = (long)Mathf.FloorToInt(pos.x * invCell);
-			int cy = Mathf.FloorToInt(pos.y * invCell);
-			int cz = Mathf.FloorToInt(pos.z * invCell);
-			return cx * 73856093L ^ cy * 19349663L ^ cz * 83492791L;
+			return CellKey(Mathf.FloorToInt(pos.x * invCell), Mathf.FloorToInt(pos.y * invCell), Mathf.FloorToInt(pos.z * invCell));
 		}
 	}
 }

@@ -32,6 +32,27 @@ namespace BlendShapeEditor
 			return changed;
 		}
 
+		/// Array form of Update(List, ref Vector3[]).
+		public static bool Update(Vector3[] source, ref Vector3[] target)
+		{
+			int count = source.Length;
+			if (target == null || target.Length != count)
+			{
+				target = (Vector3[])source.Clone();
+				return true;
+			}
+
+			var changed = false;
+			for (var i = 0; i < count; i++)
+			{
+				if (source[i].x == target[i].x && source[i].y == target[i].y && source[i].z == target[i].z)
+					continue;
+				target[i] = source[i];
+				changed = true;
+			}
+			return changed;
+		}
+
 		/// Copies `source` into `target`, allocating only if the size differs.
 		public static void CopyInto(List<Vector3> source, ref Vector3[] target)
 		{
@@ -39,6 +60,15 @@ namespace BlendShapeEditor
 			if (target == null || target.Length != count)
 				target = new Vector3[count];
 			source.CopyTo(target);
+		}
+
+		/// Copies `source` into `target`, allocating only if the size differs.
+		public static void CopyInto(Vector3[] source, ref Vector3[] target)
+		{
+			int count = source.Length;
+			if (target == null || target.Length != count)
+				target = new Vector3[count];
+			System.Array.Copy(source, target, count);
 		}
 	}
 }

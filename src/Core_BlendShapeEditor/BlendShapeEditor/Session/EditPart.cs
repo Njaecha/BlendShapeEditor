@@ -17,15 +17,22 @@ namespace BlendShapeEditor
 		public int FaceOffset { get; internal set; }
 		public int FaceCount { get; internal set; }
 
-		/// Vertices / normals in the collider's (= renderer's) local space, as last refreshed.
+		/// Instance id of the renderer's mesh whose triangles the session last confirmed it was built from
+		/// (0 if it had none). A different id means the mesh was replaced; see ShapePaintOverlay.SessionMeshesChanged.
+		internal int TopologyMeshId { get; set; }
+
+		/// Vertices / normals in the renderer's local space, as last refreshed.
 		public Vector3[] LocalVertices => _localVertices;
 		public Vector3[] LocalNormals => _localNormals;
 
 		public Transform Transform => Renderer ? Renderer.transform : null;
-		public Transform ColliderTransform => _collider ? _collider.transform : null;
 		public bool HasLiveDisplayMesh => Deformer && Deformer.DisplayMesh;
 
-		public static EditPart Create(Renderer renderer, ShapeDeformer deformer)
+		/// Whether this part picks through a PhysX MeshCollider (the Physics Picking debug setting) rather than
+		/// leaving picking to the session's triangle tree.
+		public bool UsesCollider => _collider;
+
+		public static EditPart Create(Renderer renderer, ShapeDeformer deformer, bool withCollider)
 		{
 			var part = new EditPart { Renderer = renderer, Deformer = deformer };
 			switch (renderer)
@@ -57,8 +64,14 @@ namespace BlendShapeEditor
 				default:
 					return null;
 			}
-			part.SetupCollider(renderer.transform);
+			if (withCollider)
+				part.SetupCollider(renderer.transform);
 			part.ReadBack();
+			if (deformer)
+			{
+				deformer.AcquireDisplayTracking();
+				part._holdsDisplayTracking = true;
+			}
 			return part;
 		}
 
@@ -68,20 +81,25 @@ namespace BlendShapeEditor
 			return _collider && _collider.Raycast(ray, out hit, 1000f);
 		}
 
-		/// Live path: bring the picking mesh up to date with the deformer's display mesh (which already includes all
-		/// layer deltas). Returns whether anything changed. A display mesh that is unchanged costs one read and
-		/// one comparison, and above all does not re-cook the collider, which is the expensive part. Normals are
-		/// left as the initial bake gave them: they were never refreshed on this path.
+		/// Live path: bring LocalVertices up to date with the deformer's display mesh (which already includes all
+		/// layer deltas). Returns whether anything changed. An unchanged display mesh is recognised by the
+		/// deformer's DisplayVersion and costs nothing. With Physics Picking on, a change also re-cooks the
+		/// collider, which is the expensive part. Normals are left as the initial bake gave them: they were never
+		/// refreshed on this path.
 		public bool RefreshFromDisplayMesh()
 		{
-			if (!_collider || !HasLiveDisplayMesh)
+			if (!_bakedMesh || !HasLiveDisplayMesh)
 				return false;
 
-			Deformer.DisplayMesh.GetVertices(_displayVertices);
-			if (!VertexBuffers.Update(_displayVertices, ref _localVertices))
+			Vector3[] display = Deformer.DisplayVertices;
+			if (display == null || Deformer.DisplayVersion == _seenDisplayVersion)
 				return false;
+			_seenDisplayVersion = Deformer.DisplayVersion;
+			VertexBuffers.CopyInto(display, ref _localVertices);
 
-			_bakedMesh.SetVertices(_displayVertices);
+			if (!_collider)
+				return true;
+			_bakedMesh.vertices = _localVertices;
 			_bakedMesh.RecalculateBounds();
 			// Assigning the mesh again is what makes the physics engine rebuild the collision shape.
 			_collider.sharedMesh = null;
@@ -92,7 +110,7 @@ namespace BlendShapeEditor
 		/// Fallback path when there is no live display mesh: re-bake the SMR in its current pose.
 		public void RefreshByBaking()
 		{
-			if (!_collider || !_smr)
+			if (!_bakedMesh || !_smr)
 				return;
 			bool rendererWasDisabled = !_smr.enabled;
 			if (rendererWasDisabled)
@@ -101,13 +119,21 @@ namespace BlendShapeEditor
 			if (rendererWasDisabled)
 				_smr.enabled = false;
 			UndoBakedScale(_bakedMesh, _smr);
-			_collider.sharedMesh = null;
-			_collider.sharedMesh = _bakedMesh;
+			if (_collider)
+			{
+				_collider.sharedMesh = null;
+				_collider.sharedMesh = _bakedMesh;
+			}
 			ReadBack();
+			// The bake replaced what the live path last copied; take the display vertices again once live.
+			_seenDisplayVersion = -1;
 		}
 
 		public void Cleanup()
 		{
+			if (_holdsDisplayTracking && Deformer)
+				Deformer.ReleaseDisplayTracking();
+			_holdsDisplayTracking = false;
 			if (_collider)
 				Object.Destroy(_collider.gameObject);
 			if (_bakedMesh)
@@ -166,6 +192,8 @@ namespace BlendShapeEditor
 		private Vector3[] _localVertices;
 		private Vector3[] _localNormals;
 		private readonly List<Vector3> _displayVertices = new List<Vector3>();
+		private int _seenDisplayVersion = -1;
+		private bool _holdsDisplayTracking;
 		private const int KkseColliderLayer = 29;
 		private static bool _layerIsolated;
 	}

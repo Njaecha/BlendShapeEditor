@@ -129,17 +129,35 @@ namespace BlendShapeEditor
 		}
 
 		/// A part's mesh replaced by someone else while it is being edited (a card reload, another plugin's mesh swap)
-		/// no longer matches the session's vertex numbering; leave edit mode instead of writing into the wrong vertices.
+		/// no longer matches the session's vertex numbering or triangles; leave edit mode instead of writing into the
+		/// wrong vertices or picking against stale faces.
 		private bool SessionMeshesChanged()
 		{
 			foreach (EditPart part in _session.Parts)
 			{
 				Mesh mesh = part.Renderer ? MeshHelper.GetMesh(part.Renderer) : null;
-				if (mesh && mesh.vertexCount != part.VertexCount)
+				if (!mesh)
+					continue;
+				if (mesh.vertexCount != part.VertexCount)
 				{
 					BSE.Logger.LogWarning($"The mesh of '{part.Renderer.name}' changed while it was being edited; leaving edit mode");
 					return true;
 				}
+				int meshId = mesh.GetInstanceID();
+				if (meshId == part.TopologyMeshId)
+					continue;
+				// Replaced by a mesh with the same vertex count. Our own clones (MeshHelper) keep the triangles, so
+				// only a different triangle count means the session's faces, adjacency and picking tree are stale.
+				// Read once per replacement, not per frame.
+				int faceCount;
+				using (MeshHelper.ForceReadable())
+					faceCount = mesh.triangles.Length / 3;
+				if (faceCount != part.FaceCount)
+				{
+					BSE.Logger.LogWarning($"The triangles of '{part.Renderer.name}' changed while it was being edited; leaving edit mode");
+					return true;
+				}
+				part.TopologyMeshId = meshId;
 			}
 			return false;
 		}
