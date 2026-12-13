@@ -44,6 +44,16 @@ namespace BlendShapeEditor
         public static string BrushMode;
         public static string GizmoMode;
 
+        // Mask and selection
+        public static string MaskTool;
+        public static string MaskToolTooltip;
+        public static string MaskBrushTooltip;
+        public static string SelectionInvert;
+        public static string SelectionInvertTooltip;
+        public static string SelectionClear;
+        public static string SelectionClearTooltip;
+        public static string SelectionActiveFmt;
+
         // Hint fragments
         public static string ScrollHint;
         public static string AltScrollHint;

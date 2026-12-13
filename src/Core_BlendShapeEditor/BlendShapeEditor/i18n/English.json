@@ -28,6 +28,15 @@
   "BrushMode": "Brush",
   "GizmoMode": "Gizmo",
 
+  "MaskTool": "Mask",
+  "MaskToolTooltip": "Select the vertices to work on. Brushes and the gizmo then only affect the selection.",
+  "MaskBrushTooltip": "Paint to select vertices, Ctrl+paint to deselect. Other brushes then only affect the selection.",
+  "SelectionInvert": "Invert",
+  "SelectionInvertTooltip": "Select everything that is not selected",
+  "SelectionClear": "Clear",
+  "SelectionClearTooltip": "Deselect everything",
+  "SelectionActiveFmt": "Editing the selection only ({0:N0} vertices)",
+
   "ScrollHint": "[Scroll]",
   "AltScrollHint": "[Alt+Scroll]",
 

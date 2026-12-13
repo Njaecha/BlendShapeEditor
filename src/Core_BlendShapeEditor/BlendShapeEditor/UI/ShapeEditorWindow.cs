@@ -175,6 +175,7 @@ namespace BlendShapeEditor
 
 		private void DrawShapeTab()
 		{
+			CaptureLayoutState();
 			DeformData activeDeformData = ActiveDeformData;
 			DrawRendererSelection();
 			GUILayout.Space(5f);
@@ -232,7 +233,7 @@ namespace BlendShapeEditor
 			GUILayout.EndHorizontal();
 			GUILayout.Space(3f);
 
-			if (OperationMode == OpMode.Brush)
+			if (_layoutMode == OpMode.Brush)
 				DrawBrushControls();
 			else
 				DrawGizmoControls();
@@ -399,6 +400,8 @@ namespace BlendShapeEditor
 				if ((!MirrorConfiguring && Hotkey(BSE.KeyBrushInflate)) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Inflate, new GUIContent(string.Format(i18n.InflateToolLabelFmt, BSE.KeyBrushInflate.S()), string.Format(i18n.InflateToolTooltipFmt, BSE.KeyBrushInflate.S())), "Button"))
 					SelectedBrushTool = BrushToolType.Inflate;
 				GUI.color = guic;
+				if (GUILayout.Toggle(SelectedBrushTool == BrushToolType.Mask, new GUIContent(i18n.MaskTool, i18n.MaskBrushTooltip), "Button"))
+					SelectedBrushTool = BrushToolType.Mask;
 				if (GUILayout.Button(new GUIContent("▼", "Open advanced brush selection"), _smallButtonStyle, GUILayout.Width(20f)))
 				{
 					_showAdvancedBrushes = true;
@@ -410,7 +413,7 @@ namespace BlendShapeEditor
 				string[] brushNames = {
 					"Move", "Smooth", "Inflate", "Draw", "DrawS",
 					"Blob", "Clay", "ClStrp", "ClThmb",
-					"Crease", "Layer", "Fill", "Flatten"
+					"Crease", "Layer", "Fill", "Flatten", "Move2D", "Mask"
 				};
 				int selected = (int)SelectedBrushTool;
 				int newSelected = GUILayout.SelectionGrid(selected, brushNames, 4);
@@ -431,6 +434,11 @@ namespace BlendShapeEditor
 				}
 				#endif
 			}
+
+			if (_layoutBrushTool == BrushToolType.Mask)
+				DrawSelectionActions();
+			else if (_layoutHasSelection)
+				DrawSelectionReminder();
 
 			GUILayout.BeginHorizontal();
 			GUILayout.Label(string.Format(i18n.BrushRadiusFmt, BrushRadius.ToString("F3")));
@@ -453,13 +461,79 @@ namespace BlendShapeEditor
 			GUILayout.EndHorizontal();
 		}
 		
+		/// The selection-only state of Gizmo mode: no gizmo, just choosing which vertices the tools work on.
+		private void DrawMaskToggle()
+		{
+			bool active = GizmoHidden;
+			bool pressed = GUILayout.Toggle(active, new GUIContent(i18n.MaskTool, i18n.MaskToolTooltip), GizmoToggleStyle,
+				GUILayout.Width(GizmoToggleWidth));
+			if (pressed && !active)
+				GizmoHidden = true;
+		}
+
+		/// Invert and clear, shown only while a selecting tool is active.
+		private void DrawSelectionActions()
+		{
+			GUILayout.BeginHorizontal();
+			if (GUILayout.Button(new GUIContent(i18n.SelectionInvert, i18n.SelectionInvertTooltip)))
+				PendingMeshRequest = MeshToolRequest.InvertSelection;
+			if (GUILayout.Button(new GUIContent(i18n.SelectionClear, i18n.SelectionClearTooltip)))
+				PendingMeshRequest = MeshToolRequest.ClearSelection;
+			GUILayout.EndHorizontal();
+		}
+
+		/// Brushes only touch the selection, so while one exists and another brush is active the user is told.
+		private void DrawSelectionReminder()
+		{
+			GUILayout.BeginHorizontal();
+			GUILayout.Label(string.Format(i18n.SelectionActiveFmt, SelectedVertexCount));
+			GUILayout.FlexibleSpace();
+			if (GUILayout.Button(new GUIContent(i18n.SelectionClear, i18n.SelectionClearTooltip), GUILayout.Width(60f)))
+				PendingMeshRequest = MeshToolRequest.ClearSelection;
+			GUILayout.EndHorizontal();
+		}
+
+		/// IMGUI draws the window once per event and throws if two passes of the same frame draw a different number of
+		/// controls. A hotkey or a click changes state in the middle of a pass, so what decides which rows exist is
+		/// frozen at the Layout event and every later pass of the frame draws the same rows; the change shows up on the
+		/// next frame.
+		private void CaptureLayoutState()
+		{
+			if (Event.current.type != EventType.Layout)
+				return;
+			_layoutMode = OperationMode;
+			_layoutBrushTool = SelectedBrushTool;
+			_layoutGizmoHidden = GizmoHidden;
+			_layoutHasSelection = SelectedVertexCount > 0;
+		}
+
+		private OpMode _layoutMode;
+		private BrushToolType _layoutBrushTool;
+		private bool _layoutGizmoHidden;
+		private bool _layoutHasSelection;
+
+		private float GizmoToggleWidth => (_windowRect.width - 10f) / 4f - 10f;
+
+		/// Four mode buttons share the row, so they use a slightly smaller font to keep their labels whole.
+		private GUIStyle GizmoToggleStyle
+		{
+			get
+			{
+				if (_gizmoToggleStyle == null)
+					_gizmoToggleStyle = new GUIStyle(GUI.skin.button) { fontSize = 11 };
+				return _gizmoToggleStyle;
+			}
+		}
+
+		private GUIStyle _gizmoToggleStyle;
+
 		/// A mode button; picking the mode that is already active (button or hotkey) toggles the gizmo off,
 		/// leaving a selection-only state, and picking any mode brings it back.
 		private void DrawGizmoModeToggle(int mode, ConfigEntry<KeyboardShortcut> key, string labelFmt)
 		{
 			bool active = GizmoModeIndex == mode && !GizmoHidden;
 			bool pressed = !MirrorConfiguring && Hotkey(key);
-			if (GUILayout.Toggle(active, string.Format(labelFmt, key.S()), "Button", GUILayout.Width((_windowRect.width-10)/3-10)) != active)
+			if (GUILayout.Toggle(active, string.Format(labelFmt, key.S()), GizmoToggleStyle, GUILayout.Width(GizmoToggleWidth)) != active)
 				pressed = true;
 			if (!pressed)
 				return;
@@ -482,6 +556,8 @@ namespace BlendShapeEditor
 			DrawGizmoModeToggle(1, BSE.KeyGizmoRotate, i18n.RotateLabelFmt);
 			GUILayout.FlexibleSpace();
 			DrawGizmoModeToggle(2, BSE.KeyGizmoScale, i18n.ScaleLabelFmt);
+			GUILayout.FlexibleSpace();
+			DrawMaskToggle();
 			GUILayout.EndHorizontal();
 
 			if (Hotkey(BSE.KeyGizmoCycleGizmoSpace))
@@ -499,6 +575,9 @@ namespace BlendShapeEditor
 			if (GUILayout.Toggle(GizmoSpaceIndex == 2, new GUIContent(i18n.NormalSpace, string.Format(i18n.NormalSpaceTooltipFmt, BSE.KeyGizmoCycleGizmoSpace)), "Button", GUILayout.Width((_windowRect.width-10)/3-10)))
 				GizmoSpaceIndex = 2;
 			GUILayout.EndHorizontal();
+
+			if (_layoutGizmoHidden)
+				DrawSelectionActions();
 			
 			GUILayout.BeginHorizontal();
 			GUILayout.Label(string.Format(i18n.GizmoSizeFactorFmt, GizmoSizeFactor));
@@ -1258,6 +1337,12 @@ namespace BlendShapeEditor
 		public DeformData ActiveDeformData;
 		public int VertexCount;
 
+		/// Size of the Mask selection, written by the overlay.
+		public int SelectedVertexCount;
+
+		/// Set by the window; the overlay carries it out on its next update.
+		public MeshToolRequest PendingMeshRequest;
+
 		public enum OpMode
 		{
 			Brush,
@@ -1278,7 +1363,9 @@ namespace BlendShapeEditor
 			Crease,
 			Layer,
 			Fill,
-			Flatten
+			Flatten,
+			Move2D,
+			Mask
 		}
 
 		public enum VertexDisplayType
