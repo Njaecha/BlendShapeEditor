@@ -269,30 +269,56 @@ namespace BlendShapeEditor
 		}
 
 		/// Paints the connected surface under the brush, so a stroke does not reach through to a separate layer
-		/// (clothing over skin) or to faces turned away from the camera.
+		/// (clothing over skin) or to faces turned away from the camera. With symmetry on, the brush is repeated at
+		/// the mirrored hit point like the deformation brushes do, so it doesn't depend on the mesh being exactly
+		/// symmetric.
 		private void PaintMask(Event e, Camera cam)
 		{
+			Transform space = _session.Space;
+			if (!space)
+				return;
 			float strength = _session.Strength;
 			_session.Strength = 1f;
 			BrushResult result = _session.BrushSelect(cam.ScreenPointToRay(InputHelper.MousePosition));
-			_session.Strength = strength;
 			if (result == null || result.AffectedVertices.Count == 0)
+			{
+				_session.Strength = strength;
 				return;
-
-			CollectSurfaceRegion(result, _maskPaintHits, VisibleVertexFilter());
-			Vector3[] positions = _session.Positions;
-			Transform space = _session.Space;
-			float localRadius = space.InverseTransformVector(new Vector3(Window.BrushRadius, 0f, 0f)).magnitude;
-			if (localRadius <= 0f)
-				return;
-			Vector3 center = space.InverseTransformPoint(result.HitPoint);
+			}
+			Vector3 hitWorld = result.HitPoint;
+			Vector3 hitNormal = result.HitNormal;
 			bool erase = e.control;
+			CollectSurfaceRegion(result, _maskPaintHits, VisibleVertexFilter());
+			PaintMaskRegion(_maskPaintHits, space.InverseTransformPoint(hitWorld), erase);
+
+			if (_symmetryEnabled)
+			{
+				Vector3 mirrorWorld = _mirrorPlane.ReflectPoint(hitWorld);
+				Vector3 mirrorSpace = space.InverseTransformPoint(mirrorWorld);
+				BrushResult mirrored = _session.BrushSelectAtPoint(mirrorSpace, mirrorWorld, _mirrorPlane.ReflectVector(hitNormal));
+				if (mirrored != null)
+				{
+					// No visibility filter: the mirrored side is often turned away from the camera.
+					CollectSurfaceRegion(mirrored, _maskPaintHits);
+					PaintMaskRegion(_maskPaintHits, mirrorSpace, erase);
+				}
+			}
+			_session.Strength = strength;
+		}
+
+		/// Masks each vertex of `region` by its distance from `center` (session space), shaped by hardness.
+		private void PaintMaskRegion(Dictionary<int, float> region, Vector3 center, bool erase)
+		{
+			Vector3[] positions = _session.Positions;
+			float localRadius = _session.Space.InverseTransformVector(new Vector3(Window.BrushRadius, 0f, 0f)).magnitude;
+			if (positions == null || localRadius <= 0f)
+				return;
 			float amount = Window.MaskStrength;
 			float hardness = Window.MaskHardness;
-			foreach (int vertex in _maskPaintHits.Keys)
+			foreach (int vertex in region.Keys)
 			{
 				float distance = Vector3.Distance(positions[vertex], center) / localRadius;
-				MaskVertex(vertex, MaskFalloff(distance, hardness) * amount, erase);
+				MaskVertex(vertex, MaskFalloff(distance, hardness) * amount, erase, false);
 			}
 		}
 
@@ -312,16 +338,17 @@ namespace BlendShapeEditor
 			return cull && _vertexVisible != null && _vertexVisible.Length == _session.VertexCount ? _vertexVisible : null;
 		}
 
-		/// Masks (or with `erase`, unmasks) a vertex up to `amount`, together with its welded twins and, while
-		/// symmetry is on, its mirrored counterpart. Painting only raises the mask and erasing only lowers it, so
-		/// going over the same spot within a stroke doesn't build up.
-		private void MaskVertex(int vertex, float amount, bool erase)
+		/// Masks (or with `erase`, unmasks) a vertex up to `amount`, together with its welded twins and, with
+		/// `mirror` while symmetry is on, its mirror partner (matched within Mirror Match Tolerance, like the gizmo's
+		/// mirrored selection). Painting only raises the mask and erasing only lowers it, so going over the same spot
+		/// within a stroke doesn't build up.
+		private void MaskVertex(int vertex, float amount, bool erase, bool mirror = true)
 		{
 			_maskApplyAmount = amount;
 			_maskApplyErase = erase;
 			MaskWithTwins(vertex);
 			Vector3[] positions = _session.Positions;
-			if (!_symmetryEnabled || _session.Grid == null || !_session.Space || positions == null || vertex >= positions.Length)
+			if (!mirror || !_symmetryEnabled || _session.Grid == null || !_session.Space || positions == null || vertex >= positions.Length)
 				return;
 			if (_maskMirrorCallback == null)
 				_maskMirrorCallback = (found, distSq) => MaskWithTwins(found);
