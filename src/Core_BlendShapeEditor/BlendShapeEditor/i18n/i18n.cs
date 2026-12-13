@@ -122,6 +122,8 @@ namespace BlendShapeEditor
         public static string SoftModeSurface;
         public static string SoftModeVolumeTooltipFmt;
         public static string SoftModeSurfaceTooltipFmt;
+        public static string BrushVolumeTooltip;
+        public static string BrushSurfaceTooltip;
         public static string SoftSelectionRadiusFmt;
         public static string VertexDisplayAll;
         public static string VertexDisplayBackface;

@@ -279,7 +279,7 @@ namespace BlendShapeEditor
 			if (result == null || result.AffectedVertices.Count == 0)
 				return;
 
-			CollectConnectedToHit(result, _maskPaintHits);
+			CollectSurfaceRegion(result, _maskPaintHits, VisibleVertexFilter());
 			Vector3[] positions = _session.Positions;
 			Transform space = _session.Space;
 			float localRadius = space.InverseTransformVector(new Vector3(Window.BrushRadius, 0f, 0f)).magnitude;
@@ -302,64 +302,6 @@ namespace BlendShapeEditor
 			if (normalizedDistance <= hardness || hardness >= 1f)
 				return normalizedDistance <= 1f ? 1f : 0f;
 			return _session.CalculateFalloff((normalizedDistance - hardness) / (1f - hardness));
-		}
-
-		/// The vertices of `result` reachable from the one nearest the hit point by walking mesh edges without
-		/// leaving the brush, limited to visible vertices while back-face culling is on.
-		private void CollectConnectedToHit(BrushResult result, Dictionary<int, float> connected)
-		{
-			connected.Clear();
-			Dictionary<int, float> affected = result.AffectedVertices;
-			Vector3[] positions = _session.Positions;
-			List<int>[] adjacency = _smoothTool?.Adjacency;
-			bool[] visible = VisibleVertexFilter();
-			if (positions == null || !_session.Space)
-				return;
-
-			Vector3 hit = _session.Space.InverseTransformPoint(result.HitPoint);
-			int start = -1;
-			var best = float.MaxValue;
-			foreach (int vertex in affected.Keys)
-			{
-				if (vertex >= positions.Length || (visible != null && !visible[vertex]))
-					continue;
-				float distSq = (positions[vertex] - hit).sqrMagnitude;
-				if (distSq < best)
-				{
-					best = distSq;
-					start = vertex;
-				}
-			}
-			if (start < 0)
-				return;
-
-			if (adjacency == null || adjacency.Length != positions.Length)
-			{
-				// No topology to walk: fall back to everything visible inside the brush.
-				foreach (KeyValuePair<int, float> pair in affected)
-					if (visible == null || (pair.Key < visible.Length && visible[pair.Key]))
-						connected[pair.Key] = pair.Value;
-				return;
-			}
-
-			_maskQueue.Clear();
-			connected[start] = affected[start];
-			_maskQueue.Enqueue(start);
-			while (_maskQueue.Count > 0)
-			{
-				List<int> neighbors = adjacency[_maskQueue.Dequeue()];
-				if (neighbors == null)
-					continue;
-				foreach (int neighbor in neighbors)
-				{
-					if (connected.ContainsKey(neighbor) || !affected.TryGetValue(neighbor, out float falloff))
-						continue;
-					if (visible != null && (neighbor >= visible.Length || !visible[neighbor]))
-						continue;
-					connected[neighbor] = falloff;
-					_maskQueue.Enqueue(neighbor);
-				}
-			}
 		}
 
 		/// Per-vertex visibility for picking, or null when every vertex counts (vertex back-face culling off, or
@@ -525,7 +467,6 @@ namespace BlendShapeEditor
 		private bool _maskApplyErase;
 		private Action<int, float> _maskMirrorCallback;
 		private readonly Dictionary<int, float> _maskPaintHits = new Dictionary<int, float>();
-		private readonly Queue<int> _maskQueue = new Queue<int>();
 		private readonly List<int> _maskScratchList = new List<int>();
 	}
 }

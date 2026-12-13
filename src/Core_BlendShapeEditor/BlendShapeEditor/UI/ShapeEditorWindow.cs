@@ -20,6 +20,8 @@ namespace BlendShapeEditor
 		public float BrushRadius { get; set; }
 		public float BrushStrength { get; set; }
 		public FalloffMode BrushFalloff { get; set; }
+		/// Brushes only reach the mesh surface under the cursor instead of everything inside their sphere.
+		public bool BrushSurfaceMode { get; set; }
 		public bool MirrorEnabled { get; set; }
 		/// While true, the layer list is replaced by the mirror plane controls and brush/gizmo input is suspended.
 		public bool MirrorConfiguring { get; set; }
@@ -466,6 +468,13 @@ namespace BlendShapeEditor
 				BrushFalloff = FalloffMode.Smooth;
 			if (GUILayout.Toggle(BrushFalloff == FalloffMode.Sharp, i18n.FalloffSharp, "Button"))
 				BrushFalloff = FalloffMode.Sharp;
+			GUILayout.EndHorizontal();
+
+			GUILayout.BeginHorizontal();
+			if (GUILayout.Toggle(!BrushSurfaceMode, new GUIContent(i18n.SoftModeVolume, i18n.BrushVolumeTooltip), "Button"))
+				BrushSurfaceMode = false;
+			if (GUILayout.Toggle(BrushSurfaceMode, new GUIContent(i18n.SoftModeSurface, i18n.BrushSurfaceTooltip), "Button"))
+				BrushSurfaceMode = true;
 			GUILayout.EndHorizontal();
 		}
 		

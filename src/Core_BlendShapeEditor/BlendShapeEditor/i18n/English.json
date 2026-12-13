@@ -157,7 +157,9 @@
   "HelpBrushTools":
   "Sculpt the mesh using [Left-Click] with the these tools:\n- Move [{0}]: drags vertices along screen direction. Hold Shift to push/pull along the normal.\n- Smooth [{1}]: averages vertex positions within the brush.\n- Inflate [{2}]: pushes along the normal. Hold [Ctrl] to deflate.",
   "HelpBrushParamsHeader": "Parameters",
-  "HelpBrushParams": "- Radius [Scroll]: brush size.\n- Strength [Alt+Scroll]: per-frame influence.\n- Falloff: Linear / Smooth / Sharp.",
+  "HelpBrushParams": "- Radius [Scroll]: brush size.\n- Strength [Alt+Scroll]: per-frame influence.\n- Falloff: Linear / Smooth / Sharp.\n- Volume / Surface: Volume affects everything inside the brush sphere. Surface only follows the mesh surface under the cursor, so strokes don't reach through to clothing, other layers or the far side of thin parts.",
+  "BrushVolumeTooltip": "The brush affects every vertex inside its sphere, including other layers and the far side of thin parts",
+  "BrushSurfaceTooltip": "The brush only affects the mesh surface under the cursor: vertices reachable along the mesh within the brush radius",
   "HelpGizmoSelectionHeader": "Selection",
   "HelpGizmoSelection": "Select vertices with [Left-Click] or draw a selection box by holding [Alt].\nUse back-face culling to only select vertices facing the camera.",
   "HelpGizmoToolsHeader": "Gizmo",

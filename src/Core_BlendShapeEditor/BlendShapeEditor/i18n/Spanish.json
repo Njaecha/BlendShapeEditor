@@ -157,7 +157,9 @@
   "HelpBrushTools":
   "Esculpe la malla usando [Click Izquierdo] con estas herramientas:\n- Mover [{0}]: arrastra vértices según la dirección de la pantalla. Mantén Shift para empujar o tirar siguiendo la normal.\n- Suavizar [{1}]: promedia las posiciones de los vértices dentro del pincel.\n- Inflar [{2}]: empuja siguiendo la normal. Mantén [Ctrl] para desinflar.",
   "HelpBrushParamsHeader": "Parámetros",
-  "HelpBrushParams": "- Radio [Scroll]: tamaño del pincel.\n- Fuerza [Alt+Scroll]: influencia por frame.\n- Decaimiento: Lineal / Suave / Marcado.",
+  "HelpBrushParams": "- Radio [Scroll]: tamaño del pincel.\n- Fuerza [Alt+Scroll]: influencia por frame.\n- Decaimiento: Lineal / Suave / Marcado.\n- Volumen / Superficie: Volumen afecta todo lo que está dentro de la esfera del pincel. Superficie solo sigue la superficie de la malla bajo el cursor, así que los trazos no atraviesan a la ropa, otras capas ni al otro lado de partes delgadas.",
+  "BrushVolumeTooltip": "El pincel afecta a todos los vértices dentro de su esfera, incluidas otras capas y el otro lado de partes delgadas",
+  "BrushSurfaceTooltip": "El pincel solo afecta a la superficie de la malla bajo el cursor: los vértices alcanzables a lo largo de la malla dentro del radio del pincel",
   "HelpGizmoSelectionHeader": "Selección",
   "HelpGizmoSelection": "Selecciona vértices con [Click Izquierdo] o dibuja una caja de selección manteniendo [Alt].\nUsa el back-face culling para seleccionar solo vértices orientados hacia la cámara.",
   "HelpGizmoToolsHeader": "Gizmo",

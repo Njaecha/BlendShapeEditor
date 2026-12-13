@@ -686,6 +686,92 @@ namespace BlendShapeEditor
 			}
 		}
 
+		/// The part of `result` on the surface under the brush: vertices reachable from the one nearest the hit point
+		/// by walking mesh edges, with the walked distance staying within the brush radius. Keeps a stroke from
+		/// reaching through to a separate layer (clothing over skin) or the far side of a thin part. With `visible`,
+		/// only vertices marked visible are walked.
+		private void CollectSurfaceRegion(BrushResult result, Dictionary<int, float> region, bool[] visible = null)
+		{
+			region.Clear();
+			Dictionary<int, float> affected = result.AffectedVertices;
+			Vector3[] positions = _session.Positions;
+			Transform space = _session.Space;
+			if (positions == null || !space || affected.Count == 0)
+				return;
+
+			Vector3 hit = space.InverseTransformPoint(result.HitPoint);
+			int start = -1;
+			var best = float.MaxValue;
+			foreach (int vertex in affected.Keys)
+			{
+				if (vertex >= positions.Length || (visible != null && !visible[vertex]))
+					continue;
+				float distSq = (positions[vertex] - hit).sqrMagnitude;
+				if (distSq < best)
+				{
+					best = distSq;
+					start = vertex;
+				}
+			}
+			if (start < 0)
+				return;
+
+			List<int>[] adjacency = _smoothTool?.Adjacency;
+			if (adjacency == null || adjacency.Length != positions.Length)
+			{
+				// No topology to walk: fall back to everything (visible) inside the brush.
+				foreach (KeyValuePair<int, float> pair in affected)
+					if (visible == null || visible[pair.Key])
+						region[pair.Key] = pair.Value;
+				return;
+			}
+
+			float radius = space.InverseTransformVector(new Vector3(_session.Radius, 0f, 0f)).magnitude;
+			_surfaceDistances.Clear();
+			_surfaceQueue.Clear();
+			_surfaceDistances[start] = 0f;
+			region[start] = affected[start];
+			_surfaceQueue.Enqueue(start);
+			while (_surfaceQueue.Count > 0)
+			{
+				int node = _surfaceQueue.Dequeue();
+				List<int> neighbors = adjacency[node];
+				if (neighbors == null)
+					continue;
+				float distance = _surfaceDistances[node];
+				foreach (int neighbor in neighbors)
+				{
+					if (!affected.TryGetValue(neighbor, out float falloff))
+						continue;
+					if (visible != null && !visible[neighbor])
+						continue;
+					float walked = distance + Vector3.Distance(positions[node], positions[neighbor]);
+					if (walked > radius)
+						continue;
+					if (_surfaceDistances.TryGetValue(neighbor, out float known) && known <= walked)
+						continue;
+					_surfaceDistances[neighbor] = walked;
+					region[neighbor] = falloff;
+					_surfaceQueue.Enqueue(neighbor);
+				}
+			}
+		}
+
+		/// In Surface mode, cuts a brush result down to the surface under the brush.
+		private void ApplyBrushSurfaceMode(BrushResult result)
+		{
+			if (!Window.BrushSurfaceMode || result == null || result.AffectedVertices.Count == 0)
+				return;
+			CollectSurfaceRegion(result, _surfaceRegionScratch);
+			result.AffectedVertices.Clear();
+			foreach (KeyValuePair<int, float> pair in _surfaceRegionScratch)
+				result.AffectedVertices[pair.Key] = pair.Value;
+		}
+
+		private readonly Dictionary<int, float> _surfaceDistances = new Dictionary<int, float>();
+		private readonly Queue<int> _surfaceQueue = new Queue<int>();
+		private readonly Dictionary<int, float> _surfaceRegionScratch = new Dictionary<int, float>();
+
 		private Vector3[] GetBrushNormals(Vector3[] cachedNormals, Dictionary<int, float> affectedVertices)
 		{
 			if (Window == null || !Window.WeldEnabled || _weldBlendedNormalsBuffer == null
@@ -1414,6 +1500,9 @@ namespace BlendShapeEditor
 				{
 					Ray ray = cam.ScreenPointToRay(InputHelper.MousePosition);
 					BrushResult initialResult = projectedBrush ? _session.BrushSelectProjected(ray) : _session.BrushSelect(ray);
+					// Move2D grabs everything in its screen-space cylinder by design, so Surface mode leaves it alone
+					if (!projectedBrush)
+						ApplyBrushSurfaceMode(initialResult);
 					if (initialResult == null || initialResult.AffectedVertices.Count == 0)
 						return;
 					_moveGrabVertices = new Dictionary<int, float>(initialResult.AffectedVertices);
@@ -1443,6 +1532,7 @@ namespace BlendShapeEditor
 				// Inflate/Smooth: need a live raycast hit each frame
 				Ray ray = cam.ScreenPointToRay(InputHelper.MousePosition);
 				brushResult = _session.BrushSelect(ray);
+				ApplyBrushSurfaceMode(brushResult);
 				if (brushResult == null || brushResult.AffectedVertices.Count == 0)
 					return;
 			}
@@ -1519,6 +1609,7 @@ namespace BlendShapeEditor
 					{
 						Vector3 mirrorSpace = _session.Space.InverseTransformPoint(mirrorWorld);
 						mirrorResult = _session.BrushSelectAtPoint(mirrorSpace, mirrorWorld, mirrorWorldNormal);
+						ApplyBrushSurfaceMode(mirrorResult);
 					}
 					if (activeTool is MoveTool && mirrorResult != null && _moveGrabMirrorResult == null)
 						_moveGrabMirrorResult = mirrorResult;
