@@ -2306,10 +2306,16 @@ namespace BlendShapeEditor
 					poseMesh = mf.sharedMesh;
 				sourceMesh = poseMesh;
 			}
-			if (!poseMesh || !poseMesh.isReadable)
+			if (!poseMesh)
 				return;
-			int[] tris = GetHighlightTriangles(sourceMesh, poseMesh);
-			Vector3[] vertices = poseMesh.vertices;
+			int[] tris;
+			Vector3[] vertices;
+			// Static meshes are drawn from the shared mesh itself, which may be non-readable.
+			using (poseMesh.isReadable ? null : MeshHelper.ForceReadable())
+			{
+				tris = GetHighlightTriangles(sourceMesh, poseMesh);
+				vertices = poseMesh.vertices;
+			}
 			_highlightMaterial.SetPass(0);
 			GL.PushMatrix();
 			GL.MultMatrix(l2w);

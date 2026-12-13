@@ -37,13 +37,14 @@ namespace BlendShapeEditor
 					if (!mf || !mf.sharedMesh)
 						return null;
 					Mesh sharedMesh = mf.sharedMesh;
-					part._bakedMesh = new Mesh
-					{
-						vertices = sharedMesh.vertices,
-						normals = sharedMesh.normals,
-						uv = sharedMesh.uv,
-						triangles = sharedMesh.triangles
-					};
+					using (MeshHelper.ForceReadable())
+						part._bakedMesh = new Mesh
+						{
+							vertices = sharedMesh.vertices,
+							normals = sharedMesh.normals,
+							uv = sharedMesh.uv,
+							triangles = sharedMesh.triangles
+						};
 					part._bakedMesh.RecalculateBounds();
 					break;
 				}

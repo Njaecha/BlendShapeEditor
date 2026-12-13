@@ -58,39 +58,28 @@ namespace BlendShapeEditor
 
 			foreach (SkinnedMeshRenderer smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
 			{
-				if (smr.sharedMesh && !smr.sharedMesh.isReadable)
-					BlendShapeEditorPlugin.Logger.LogDebug($"CollectItemRenderers: skipping non-readable SMR '{smr.name}'");
-				else
+				smr.TryGetOwningController(out Object controller);
+				// skip skinned mesh renderers that do not actually belong to this renderer.
+				if (!(controller is BlendShapeEditorItemController foundCtrl && foundCtrl == this))
 				{
-					smr.TryGetOwningController(out Object controller);
-					// skip skinned mesh renderers that do not actually belong to this renderer.
-					if (!(controller is BlendShapeEditorItemController foundCtrl && foundCtrl == this))
-					{
-						BlendShapeEditorPlugin.Logger.LogDebug($"CollectItemRenderers: SMR '{smr.name}' because it does not belong to '{gameObject.name}'");
-						continue;
-					}
-					result.Add(smr);
+					BlendShapeEditorPlugin.Logger.LogDebug($"CollectItemRenderers: SMR '{smr.name}' because it does not belong to '{gameObject.name}'");
+					continue;
 				}
+				result.Add(smr);
 			}
 
 			foreach (MeshRenderer mr in root.GetComponentsInChildren<MeshRenderer>(true))
 			{
 				if (mr.GetComponent<SkinnedMeshRenderer>() || mr.name == "_kkse_deform_display")
 					continue;
-				MeshFilter mf = mr.GetComponent<MeshFilter>();
-				if (mf && mf.sharedMesh && !mf.sharedMesh.isReadable)
-					BlendShapeEditorPlugin.Logger.LogDebug($"CollectItemRenderers: skipping non-readable mesh '{mr.name}'");
-				else
+				mr.TryGetOwningController(out Object controller);
+				// skip mesh renderers that do not actually belong to this renderer.
+				if (!(controller is BlendShapeEditorItemController foundCtrl && foundCtrl == this))
 				{
-					mr.TryGetOwningController(out Object controller);
-					// skip mesh renderers that do not actually belong to this renderer.
-					if (!(controller is BlendShapeEditorItemController foundCtrl && foundCtrl == this))
-					{
-						BlendShapeEditorPlugin.Logger.LogDebug($"CollectItemRenderers: MR '{mr.name}' because it does not belong to '{gameObject.name}'");
-						continue;
-					}
-					result.Add(mr);
+					BlendShapeEditorPlugin.Logger.LogDebug($"CollectItemRenderers: MR '{mr.name}' because it does not belong to '{gameObject.name}'");
+					continue;
 				}
+				result.Add(mr);
 			}
 
 			return result;

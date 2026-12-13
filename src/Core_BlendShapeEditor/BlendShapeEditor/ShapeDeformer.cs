@@ -68,13 +68,12 @@ namespace BlendShapeEditor
 			if (_smr == smr && !_isStatic && _sourceMeshId == meshId)
 				return;
 
-			bool meshNotReadable = smr.sharedMesh && !smr.sharedMesh.isReadable;
-			if (meshNotReadable)
-			{
-				BSE.Logger.LogInfo("ShapeDeformer.Init: mesh '" + smr.sharedMesh.name + "' is not readable, forcing BakeMesh path");
-				StudioMode = false;
-			}
+			using (MeshHelper.ForceReadable())
+				InitSkinned(smr, meshId);
+		}
 
+		private void InitSkinned(SkinnedMeshRenderer smr, int meshId)
+		{
 			if (_smr == smr && _sourceMeshId != meshId)
 				InvalidateDeltaCache();
 
@@ -133,14 +132,14 @@ namespace BlendShapeEditor
 			else
 			{
 				ClearCPUSkinningData();
-				AcquireSkinningData(smr, meshNotReadable);
+				AcquireSkinningData(smr);
 			}
 
 			CreateDisplayGO(smr, false);
 			if (!_displayMesh)
 				_displayMesh = new Mesh();
 
-			if (meshNotReadable || ForceBakePath)
+			if (ForceBakePath)
 			{
 				bool smrWasDisabled = !smr.enabled;
 				if (smrWasDisabled)
@@ -224,12 +223,6 @@ namespace BlendShapeEditor
 
 		public void Init(MeshFilter sourceMf, MeshRenderer sourceMr)
 		{
-			if (sourceMf.sharedMesh && !sourceMf.sharedMesh.isReadable)
-			{
-				BlendShapeEditorPlugin.Logger.LogWarning("ShapeDeformer.Init: static mesh '" + sourceMf.sharedMesh.name + "' is not readable, skipping");
-				return;
-			}
-
 			int meshId = sourceMf.sharedMesh ? sourceMf.sharedMesh.GetInstanceID() : 0;
 			if (_isStatic && _sourceMeshFilter == sourceMf && _sourceMeshId == meshId)
 				return;
@@ -248,18 +241,21 @@ namespace BlendShapeEditor
 			_smr = null;
 			ClearCPUSkinningData();
 
-			_restVertices = sourceMf.sharedMesh.vertices;
-			_restNormals = sourceMf.sharedMesh.normals;
-			Color[] colors = sourceMf.sharedMesh.colors;
-			_restColors = colors != null && colors.Length != 0 ? colors : null;
-			_workingVerts = new Vector3[_restVertices.Length];
-			if (_restNormals != null && _restNormals.Length == _restVertices.Length)
-				_workingNormals = new Vector3[_restNormals.Length];
+			using (MeshHelper.ForceReadable())
+			{
+				_restVertices = sourceMf.sharedMesh.vertices;
+				_restNormals = sourceMf.sharedMesh.normals;
+				Color[] colors = sourceMf.sharedMesh.colors;
+				_restColors = colors != null && colors.Length != 0 ? colors : null;
+				_workingVerts = new Vector3[_restVertices.Length];
+				if (_restNormals != null && _restNormals.Length == _restVertices.Length)
+					_workingNormals = new Vector3[_restNormals.Length];
 
-			CreateDisplayGO(sourceMr, true);
-			if (!_displayMesh)
-				_displayMesh = new Mesh();
-			CopyStaticMeshAttributes(sourceMf.sharedMesh);
+				CreateDisplayGO(sourceMr, true);
+				if (!_displayMesh)
+					_displayMesh = new Mesh();
+				CopyStaticMeshAttributes(sourceMf.sharedMesh);
+			}
 		}
 
 		private void CreateDisplayGO(Renderer source, bool copyLightmap = false)
@@ -606,10 +602,8 @@ namespace BlendShapeEditor
 		}
 
 		/// Populates the bone data used to convert deltas between bind space and the current pose.
-		/// bindposes and smr.bones are always accessible; only boneWeights is gated by isReadable,
-		/// so for a non-readable mesh we recover the weights via GetAllBoneWeights (KKS/Unity 2019+).
-		/// Without this the deltas are stored in posed space and the bake silently comes out wrong.
-		private void AcquireSkinningData(SkinnedMeshRenderer smr, bool meshNotReadable)
+		/// Without it the deltas are stored in posed space and the bake silently comes out wrong.
+		private void AcquireSkinningData(SkinnedMeshRenderer smr)
 		{
 			Mesh mesh = smr.sharedMesh;
 			if (!mesh)
@@ -617,8 +611,7 @@ namespace BlendShapeEditor
 
 			_bindPoses = mesh.bindposes;
 			_smrBones = smr.bones;
-
-			_boneWeights = meshNotReadable ? ReadBoneWeightsUnreadable(mesh) : mesh.boneWeights;
+			_boneWeights = mesh.boneWeights;
 
 			if (_boneWeights == null || _boneWeights.Length != mesh.vertexCount)
 			{
@@ -636,70 +629,6 @@ namespace BlendShapeEditor
 
 			if (_smrBones != null && _smrBones.Length != 0)
 				_boneMatrices = new Matrix4x4[_smrBones.Length];
-
-			if (meshNotReadable)
-				BSE.Logger.LogInfo($"ShapeDeformer: recovered bone weights for non-readable mesh '{mesh.name}'");
-		}
-
-		/// Reads bone weights from a mesh whose isReadable flag is false.
-		private static BoneWeight[] ReadBoneWeightsUnreadable(Mesh mesh)
-		{
-#if KKS
-			try
-			{
-				// GetAllBoneWeights returns a flat, vertex-major stream; bonesPerVertex says how
-				// many entries belong to each vertex. Unity's legacy BoneWeight holds at most 4,
-				// so extra influences are dropped and the kept ones renormalized.
-				Unity.Collections.NativeArray<byte> bonesPerVertex = mesh.GetBonesPerVertex();
-				Unity.Collections.NativeArray<BoneWeight1> allWeights = mesh.GetAllBoneWeights();
-				if (bonesPerVertex.Length == 0 || allWeights.Length == 0)
-					return null;
-
-				var result = new BoneWeight[bonesPerVertex.Length];
-				var cursor = 0;
-				for (var v = 0; v < bonesPerVertex.Length; v++)
-				{
-					int influences = bonesPerVertex[v];
-					var bw = new BoneWeight();
-					// GetAllBoneWeights is sorted by descending weight per vertex, so the first
-					// four are the most significant.
-					int kept = Mathf.Min(influences, 4);
-					var sum = 0f;
-					for (var i = 0; i < kept; i++)
-					{
-						BoneWeight1 w = allWeights[cursor + i];
-						switch (i)
-						{
-							case 0: bw.boneIndex0 = w.boneIndex; bw.weight0 = w.weight; break;
-							case 1: bw.boneIndex1 = w.boneIndex; bw.weight1 = w.weight; break;
-							case 2: bw.boneIndex2 = w.boneIndex; bw.weight2 = w.weight; break;
-							case 3: bw.boneIndex3 = w.boneIndex; bw.weight3 = w.weight; break;
-						}
-						sum += w.weight;
-					}
-					// Renormalize so dropped influences don't shrink the delta.
-					if (sum > 1E-06f && Mathf.Abs(sum - 1f) > 1E-06f)
-					{
-						bw.weight0 /= sum;
-						bw.weight1 /= sum;
-						bw.weight2 /= sum;
-						bw.weight3 /= sum;
-					}
-					result[v] = bw;
-					cursor += influences;
-				}
-				return result;
-			}
-			catch (Exception ex)
-			{
-				BSE.Logger.LogWarning("ShapeDeformer.ReadBoneWeightsUnreadable failed: " + ex.Message);
-				return null;
-			}
-#else
-			// KK targets Unity 5.6, which has neither GetAllBoneWeights nor BoneWeight1.
-			// No non-readable meshes have been observed on that target.
-			return null;
-#endif
 		}
 
 		private void ComputeBoneMatrices()
@@ -1090,8 +1019,7 @@ namespace BlendShapeEditor
 				bindNormals = computeDeltaNormals ? mesh.normals : null;
 				triangles = computeDeltaNormals ? mesh.triangles : null;
 			}
-			// Should the read still fail, fall back to vertexCount (always valid) rather than reporting a bogus length mismatch.
-			int vertCount = bindVerts != null && bindVerts.Length != 0 ? bindVerts.Length : mesh.vertexCount;
+			int vertCount = mesh.vertexCount;
 
 			if (delta == null || delta.Length != vertCount)
 			{
@@ -1104,14 +1032,12 @@ namespace BlendShapeEditor
 
 			if (computeDeltaNormals)
 			{
-				// ComputePartialDeltaNormals needs real geometry; skip it when the mesh is
-				// non-readable rather than feeding it empty arrays.
 				BSE.Logger.LogDebug("BakeToBlendShape: computing delta normals");
 				if (bindVerts != null && bindVerts.Length == vertCount && triangles != null && triangles.Length != 0)
 					outDeltaNormals = MeshHelper.ComputePartialDeltaNormals(bindVerts, bindNormals, delta, triangles);
 				else
-					BSE.Logger.LogInfo(
-						$"BakeToBlendShape: '{mesh.name}' has no readable geometry, baking without delta normals");
+					BSE.Logger.LogWarning(
+						$"BakeToBlendShape: could not read the geometry of '{mesh.name}', baking without delta normals");
 			}
 
 			BSE.Logger.LogInfo($"BakeToBlendShape: baked '{shapeName}' to blendshape deltas");
