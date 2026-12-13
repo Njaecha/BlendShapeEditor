@@ -663,6 +663,7 @@ namespace BlendShapeEditor
 			_wireSourceVersions = null;
 			_wireSourceMatrices = null;
 			_cullValid = false;
+			_hoverCacheValid = false;
 			DestroyWireParts();
 			StudioUndoBridge.ClearBSECommands();
 			_undoStack = null;
@@ -1195,6 +1196,8 @@ namespace BlendShapeEditor
 					}
 				}
 				_culledVisibleCount = writeIdx;
+				_indicesUploadDirty = true;
+				_visibilityVersion++;
 			}
 			
 			// Update raycast hit for cursor rendering and brush entry condition
@@ -1241,18 +1244,34 @@ namespace BlendShapeEditor
 				_hoverVertexIndex = -1;
 				return;
 			}
-			// Both Input.MousePosition and WorldToScreenPoint use screen space (Y=0 at bottom) — compare directly
-			float bestDistSq = DotPixelSize * DotPixelSize * 4f; // search radius = 2× dot size in pixels
-			int bestIdx = -1;
+			// Both Input.MousePosition and the projector use screen space (Y=0 at bottom) — compare directly
+			float dotSize = DotPixelSize;
 			bool restrictToVisible = Window != null && Window.WireframeDisplayMode == ShapeEditorWindow.WireframeDisplayType.BackfaceCulling
 				&& _vertexVisible != null && _vertexVisible.Length == _wireVerts.Length;
-			for (var i = 0; i < _wireVerts.Length; i++)
+			var projector = new ScreenProjector(cam);
+			Matrix4x4 viewProj = projector.ViewProjection;
+			Rect pixelRect = cam.pixelRect;
+
+			// The answer only depends on these; while none of them changed, the last search still holds. The
+			// result is cached separately because other code clears _hoverVertexIndex (UI hover, gizmo drags).
+			if (_hoverCacheValid && _hoverCacheMouse == screenMousePos && _hoverCacheWireVersion == _wireVersion
+			    && _hoverCacheVisibilityVersion == _visibilityVersion && _hoverCacheRestrict == restrictToVisible
+			    && _hoverCacheDotSize == dotSize && _hoverCachePixelRect == pixelRect && SameMatrix(_hoverCacheViewProj, viewProj))
+			{
+				_hoverVertexIndex = _hoverCacheResult;
+				return;
+			}
+
+			float bestDistSq = dotSize * dotSize * 4f; // search radius = 2× dot size in pixels
+			int bestIdx = -1;
+			float mx = screenMousePos.x, my = screenMousePos.y;
+			Vector3[] verts = _wireVerts;
+			for (var i = 0; i < verts.Length; i++)
 			{
 				if (restrictToVisible && !_vertexVisible[i]) continue;
-				Vector3 screen = cam.WorldToScreenPoint(_wireVerts[i]);
-				if (screen.z <= 0f) continue;
-				float dx = screen.x - screenMousePos.x;
-				float dy = screen.y - screenMousePos.y;
+				if (!projector.Project(verts[i], out float sx, out float sy)) continue;
+				float dx = sx - mx;
+				float dy = sy - my;
 				float distSq = dx * dx + dy * dy;
 				if (distSq < bestDistSq)
 				{
@@ -1261,6 +1280,16 @@ namespace BlendShapeEditor
 				}
 			}
 			_hoverVertexIndex = bestIdx;
+
+			_hoverCacheValid = true;
+			_hoverCacheResult = bestIdx;
+			_hoverCacheMouse = screenMousePos;
+			_hoverCacheWireVersion = _wireVersion;
+			_hoverCacheVisibilityVersion = _visibilityVersion;
+			_hoverCacheRestrict = restrictToVisible;
+			_hoverCacheDotSize = dotSize;
+			_hoverCachePixelRect = pixelRect;
+			_hoverCacheViewProj = viewProj;
 		}
 
 		private void ProcessBrushEvent(Event e, Camera cam, DeformLayer activeLayer)
@@ -2103,6 +2132,7 @@ namespace BlendShapeEditor
 			{
 				RebuildWireColors(useSoftColors, useBrushColors, showWeldColor, hasSelection ? selectedVerts : null, hasMirror ? mirrorVerts : null);
 				_wireColorsDirty = false;
+				_colorsUploadDirty = true;
 				_prevUseSoftColors = useSoftColors;
 				_prevUseBrushColors = useBrushColors;
 				_prevHasMirror = hasMirror;
@@ -2119,27 +2149,36 @@ namespace BlendShapeEditor
 			{
 				WirePartMesh wire = _wireParts[p];
 				int offset = parts[p].Offset;
-				int end = offset + wire.Verts.Length;
-				int start = cursor;
-				while (cursor < writeIdx && _lineIndexBuffer[cursor] < end)
-					cursor += 2;
-				int count = cursor - start;
-				if (wire.Indices == null || wire.Indices.Length != count)
-					wire.Indices = new int[count];
-				for (var k = 0; k < count; k++)
-					wire.Indices[k] = _lineIndexBuffer[start + k] - offset;
-				// Only re-upload vertex data when something changed
+				// Only re-upload what changed: vertices (moved), colours (repainted), indices (re-culled).
+				// Vertices go first, since Unity rejects indices beyond the current vertex count.
 				if (_vertsUploadDirty)
 				{
 					Array.Copy(_wireVerts, offset, wire.Verts, 0, wire.Verts.Length);
 					wire.Mesh.vertices = wire.Verts;
 				}
-				Array.Copy(_wireColors, offset, wire.Colors, 0, wire.Colors.Length);
-				wire.Mesh.colors32 = wire.Colors;
-				wire.Mesh.SetIndices(wire.Indices, MeshTopology.Lines, 0);
+				if (_colorsUploadDirty)
+				{
+					Array.Copy(_wireColors, offset, wire.Colors, 0, wire.Colors.Length);
+					wire.Mesh.colors32 = wire.Colors;
+				}
+				if (_indicesUploadDirty)
+				{
+					int end = offset + wire.Verts.Length;
+					int start = cursor;
+					while (cursor < writeIdx && _lineIndexBuffer[cursor] < end)
+						cursor += 2;
+					int count = cursor - start;
+					if (wire.Indices == null || wire.Indices.Length != count)
+						wire.Indices = new int[count];
+					for (var k = 0; k < count; k++)
+						wire.Indices[k] = _lineIndexBuffer[start + k] - offset;
+					wire.Mesh.SetIndices(wire.Indices, MeshTopology.Lines, 0);
+				}
 				Graphics.DrawMeshNow(wire.Mesh, Matrix4x4.identity);
 			}
 			_vertsUploadDirty = false;
+			_colorsUploadDirty = false;
+			_indicesUploadDirty = false;
 		}
 
 		private void PaintWireColors(bool useSoftColors, bool useBrushColors, bool showWeldColor, HashSet<int> selectedVerts, HashSet<int> mirrorVerts)
@@ -2362,6 +2401,7 @@ namespace BlendShapeEditor
 				_weightMaterial = null;
 			}
 			_highlightColors = null;
+			_highlightPartColors = null;
 			_highlightActive = false;
 		}
 
@@ -2380,21 +2420,29 @@ namespace BlendShapeEditor
 		{
 			if (!_highlightActive || !_session.HasTarget || _highlightColors == null)
 				return;
-			foreach (KeyValuePair<int, float> pair in affectedVertices.Where(pair => pair.Key >= 0 && pair.Key < _highlightColors.Length))
+			foreach (KeyValuePair<int, float> pair in affectedVertices)
 			{
-				_highlightColors[pair.Key] = WeightGradient.Evaluate(pair.Value);
+				if (pair.Key >= 0 && pair.Key < _highlightColors.Length)
+					_highlightColors[pair.Key] = WeightGradient.Evaluate(pair.Value);
 			}
 			PushHighlightColors();
 		}
 
-		// Splits the global highlight colour buffer into each part's own vertex range.
+		// Splits the global highlight colour buffer into each part's own vertex range. The per-part buffers are
+		// reused: the deformer keeps the reference and re-applies it every frame, so updating in place is enough.
 		private void PushHighlightColors()
 		{
-			foreach (EditPart part in _session.Parts)
+			IList<EditPart> parts = _session.Parts;
+			if (_highlightPartColors == null || _highlightPartColors.Length != parts.Count)
+				_highlightPartColors = new Color[parts.Count][];
+			for (var p = 0; p < parts.Count; p++)
 			{
+				EditPart part = parts[p];
 				if (!part.Deformer)
 					continue;
-				var colors = new Color[part.VertexCount];
+				Color[] colors = _highlightPartColors[p];
+				if (colors == null || colors.Length != part.VertexCount)
+					_highlightPartColors[p] = colors = new Color[part.VertexCount];
 				Array.Copy(_highlightColors, part.Offset, colors, 0, Mathf.Min(colors.Length, _highlightColors.Length - part.Offset));
 				part.Deformer.SetEditColors(colors);
 			}
@@ -2468,6 +2516,7 @@ namespace BlendShapeEditor
 			_wireVersion++;
 			// Rebuild cull results since verts moved
 			_culledVisibleCount = 0;
+			_indicesUploadDirty = true;
 			if (!meshChanged) return;
 			var tris = new List<int>();
 			_wireMeshIds = new int[parts.Count];
@@ -2719,6 +2768,19 @@ namespace BlendShapeEditor
 		private int _cullWireVersion;
 		private Vector3 _cullCamPos;
 		private bool _cullWireMode;
+		private Color[][] _highlightPartColors;  // per-part slices of _highlightColors handed to the deformers
+		// Bumped whenever the cull pass rewrites _vertexVisible.
+		private int _visibilityVersion;
+		// Inputs and result of the last hover-vertex search, see UpdateHoverVertex.
+		private bool _hoverCacheValid;
+		private int _hoverCacheResult = -1;
+		private Vector2 _hoverCacheMouse;
+		private int _hoverCacheWireVersion;
+		private int _hoverCacheVisibilityVersion;
+		private bool _hoverCacheRestrict;
+		private float _hoverCacheDotSize;
+		private Rect _hoverCachePixelRect;
+		private Matrix4x4 _hoverCacheViewProj;
 		private float _refreshTimer;
 		private const float ColliderRefreshInterval = 0.5f;
 		private WireEdge[] _edges;
@@ -2727,6 +2789,9 @@ namespace BlendShapeEditor
 		private Color32[] _wireColors;
 		private bool _wireColorsDirty = true;
 		private bool _vertsUploadDirty = true;
+		// _wireColors were repainted / the cull result changed since the wire meshes last received them.
+		private bool _colorsUploadDirty = true;
+		private bool _indicesUploadDirty = true;
 		private bool _prevUseSoftColors;
 		private bool _prevUseBrushColors;
 		private bool _prevHasMirror;

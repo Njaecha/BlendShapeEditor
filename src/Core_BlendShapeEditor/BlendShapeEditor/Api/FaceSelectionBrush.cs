@@ -355,14 +355,16 @@ namespace BlendShapeEditor.Api
 			var rect = new Rect(xMin, yMin, xMax - xMin, yMax - yMin);
 			bool[] visible = context.VisibleFaces;
 			Matrix4x4 toWorld = space.localToWorldMatrix;
+			var projector = new ScreenProjector(camera);
 
 			_scratch.Clear();
-			for (var face = 0; face < context.FaceCount; face++)
+			int faceCount = context.FaceCount;
+			for (var face = 0; face < faceCount; face++)
 			{
 				if (visible != null && face < visible.Length && !visible[face])
 					continue;
-				Vector3 screen = camera.WorldToScreenPoint(toWorld.MultiplyPoint3x4(context.FaceCenter(face)));
-				if (screen.z > 0f && rect.Contains(new Vector2(screen.x, screen.y)))
+				if (projector.Project(toWorld.MultiplyPoint3x4(context.FaceCenter(face)), out float x, out float y)
+				    && rect.Contains(new Vector2(x, y)))
 					_scratch.Add(face);
 			}
 

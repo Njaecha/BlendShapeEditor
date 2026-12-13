@@ -283,13 +283,19 @@ namespace BlendShapeEditor
 			Vector3 dir = Space.InverseTransformDirection(worldRay.direction).normalized;
 			float localRadius = Space.InverseTransformVector(new Vector3(Radius, 0, 0)).magnitude;
 			float radiusSq = localRadius * localRadius;
-			for (int i = 0; i < _positions.Length; i++)
+			// Runs over every vertex each frame the cursor misses the mesh, so the math is written out
+			// (Mono doesn't inline Vector3 operators).
+			Vector3[] positions = _positions;
+			float ox = origin.x, oy = origin.y, oz = origin.z;
+			float dx = dir.x, dy = dir.y, dz = dir.z;
+			for (var i = 0; i < positions.Length; i++)
 			{
-				Vector3 toVertex = _positions[i] - origin;
-				float along = Vector3.Dot(toVertex, dir);
+				float tx = positions[i].x - ox, ty = positions[i].y - oy, tz = positions[i].z - oz;
+				float along = tx * dx + ty * dy + tz * dz;
 				if (along <= 0f)
 					continue;
-				if ((toVertex - dir * along).sqrMagnitude <= radiusSq)
+				float px = tx - dx * along, py = ty - dy * along, pz = tz - dz * along;
+				if (px * px + py * py + pz * pz <= radiusSq)
 					return true;
 			}
 			return false;
@@ -304,12 +310,13 @@ namespace BlendShapeEditor
 				_selectedVertices.Clear();
 
 			Matrix4x4 l2w = Space.localToWorldMatrix;
+			var projector = new ScreenProjector(cam);
 			bool useMask = vertexVisible != null && vertexVisible.Length == _positions.Length;
 			for (int i = 0; i < _positions.Length; i++)
 			{
 				if (useMask && !vertexVisible[i]) continue;
-				Vector3 screenPos = cam.WorldToScreenPoint(l2w.MultiplyPoint3x4(_positions[i]));
-				if (screenPos.z > 0f && screenRect.Contains(new Vector2(screenPos.x, screenPos.y)))
+				if (projector.Project(l2w.MultiplyPoint3x4(_positions[i]), out float x, out float y)
+				    && screenRect.Contains(new Vector2(x, y)))
 					_selectedVertices.Add(i);
 			}
 		}
@@ -320,13 +327,14 @@ namespace BlendShapeEditor
 				return;
 
 			Matrix4x4 l2w = Space.localToWorldMatrix;
+			var projector = new ScreenProjector(cam);
 			bool useMask = vertexVisible != null && vertexVisible.Length == _positions.Length;
 			for (int i = 0; i < _positions.Length; i++)
 			{
 				if (!_selectedVertices.Contains(i)) continue;
 				if (useMask && !vertexVisible[i]) continue;
-				Vector3 screenPos = cam.WorldToScreenPoint(l2w.MultiplyPoint3x4(_positions[i]));
-				if (screenPos.z > 0f && screenRect.Contains(new Vector2(screenPos.x, screenPos.y)))
+				if (projector.Project(l2w.MultiplyPoint3x4(_positions[i]), out float x, out float y)
+				    && screenRect.Contains(new Vector2(x, y)))
 					_selectedVertices.Remove(i);
 			}
 		}
@@ -339,12 +347,13 @@ namespace BlendShapeEditor
 				return;
 
 			Matrix4x4 l2w = Space.localToWorldMatrix;
+			var projector = new ScreenProjector(cam);
 			bool useMask = vertexVisible != null && vertexVisible.Length == _positions.Length;
 			for (var i = 0; i < _positions.Length; i++)
 			{
 				if (useMask && !vertexVisible[i]) continue;
-				Vector3 screenPos = cam.WorldToScreenPoint(l2w.MultiplyPoint3x4(_positions[i]));
-				if (screenPos.z > 0f && screenRect.Contains(new Vector2(screenPos.x, screenPos.y)))
+				if (projector.Project(l2w.MultiplyPoint3x4(_positions[i]), out float x, out float y)
+				    && screenRect.Contains(new Vector2(x, y)))
 					result.Add(i);
 			}
 		}

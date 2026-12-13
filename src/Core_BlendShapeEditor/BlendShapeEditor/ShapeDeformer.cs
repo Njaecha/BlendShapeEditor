@@ -96,6 +96,7 @@ namespace BlendShapeEditor
 			int meshId = smr.sharedMesh ? smr.sharedMesh.GetInstanceID() : 0;
 			if (_smr == smr && !_isStatic && _sourceMeshId == meshId)
 				return;
+			_displayMeshOverwritten = true;
 
 			using (MeshHelper.ForceReadable())
 				InitSkinned(smr, meshId);
@@ -255,6 +256,7 @@ namespace BlendShapeEditor
 			int meshId = sourceMf.sharedMesh ? sourceMf.sharedMesh.GetInstanceID() : 0;
 			if (_isStatic && _sourceMeshFilter == sourceMf && _sourceMeshId == meshId)
 				return;
+			_displayMeshOverwritten = true;
 
 			if (_sourceMeshFilter == sourceMf && _sourceMeshId != meshId)
 				InvalidateDeltaCache();
@@ -317,6 +319,7 @@ namespace BlendShapeEditor
 		{
 			if (!sourceMesh || !_displayMesh)
 				return;
+			_displayMeshOverwritten = true;
 
 			_displayMesh.Clear();
 			MeshHelper.FitIndexFormat(_displayMesh, sourceMesh.vertexCount);
@@ -445,6 +448,8 @@ namespace BlendShapeEditor
 					_smr.BakeMesh(_displayMesh);
 					if (smrWasDisabled)
 						_smr.enabled = false;
+					// The bake replaced the mesh's vertices with the un-deformed pose; they have to go back in below.
+					_displayMeshOverwritten = true;
 
 					if (_bakedVertsList == null)
 						_bakedVertsList = new List<Vector3>();
@@ -522,15 +527,27 @@ namespace BlendShapeEditor
 				}
 			}
 
-			bool hasValidNormals = workingNormals != null && workingNormals.Length == workingVerts.Length;
-			_displayMesh.vertices = workingVerts;
-			if (_displayTrackingRefs > 0 && VertexBuffers.Update(workingVerts, ref _trackedDisplayVertices))
-				DisplayVersion++;
-			if (hasValidNormals)
-				_displayMesh.normals = workingNormals;
-			else
-				_displayMesh.RecalculateNormals();
-			_displayMesh.RecalculateBounds();
+			// While tracked, the comparison tells whether the mesh already holds exactly these vertices. Normals
+			// depend only on the same pose and rest data (deltas never touch them), so they're unchanged too and
+			// the whole upload can be skipped, unless something else wrote the mesh since (bake, re-init).
+			var vertsChanged = true;
+			if (_displayTrackingRefs > 0)
+			{
+				vertsChanged = VertexBuffers.Update(workingVerts, ref _trackedDisplayVertices);
+				if (vertsChanged)
+					DisplayVersion++;
+			}
+			if (vertsChanged || _displayMeshOverwritten)
+			{
+				_displayMeshOverwritten = false;
+				bool hasValidNormals = workingNormals != null && workingNormals.Length == workingVerts.Length;
+				_displayMesh.vertices = workingVerts;
+				if (hasValidNormals)
+					_displayMesh.normals = workingNormals;
+				else
+					_displayMesh.RecalculateNormals();
+				_displayMesh.RecalculateBounds();
+			}
 
 			if (_editMode && _editColors != null)
 				_displayMesh.colors = _editColors;
@@ -1016,6 +1033,7 @@ namespace BlendShapeEditor
 		// --- Misc ---
 		private int _sourceMeshId;                     // GetInstanceID() of the mesh at Init time; detects hot-swap
 		private int _displayTrackingRefs;
+		private bool _displayMeshOverwritten = true;   // _displayMesh's vertices were written outside the final upload in DoDeformation
 		private Vector3[] _trackedDisplayVertices;     // copy of the last vertices written to _displayMesh, see AcquireDisplayTracking
 		private List<Vector3> _bakedVertsList;         // reused list for BakeMesh vertex readback (avoids array alloc)
 		private List<Vector3> _bakedNormalsList;       // reused list for BakeMesh normal readback
