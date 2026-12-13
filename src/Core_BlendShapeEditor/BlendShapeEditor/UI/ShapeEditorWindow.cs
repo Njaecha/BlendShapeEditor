@@ -40,6 +40,8 @@ namespace BlendShapeEditor
 		/// How the mask is built while configuring: 0 = paint with the brush, 1 = select vertices.
 		public int MaskToolIndex { get; set; }
 		public float MaskStrength { get; set; } = 1f;
+		/// Share of the brush radius that paints the mask at full strength; the falloff only covers the rest.
+		public float MaskHardness { get; set; } = 0.5f;
 		/// Number of masked vertices, written by the overlay.
 		public int MaskedVertexCount { get; set; }
 		public int GizmoModeIndex { get; set; }
@@ -704,6 +706,16 @@ namespace BlendShapeEditor
 				GUILayout.Label(i18n.MaskPaintHint, _labelTextRightStyle);
 				GUILayout.EndHorizontal();
 				MaskStrength = GUILayout.HorizontalSlider(MaskStrength, 0.01f, 1f);
+				GUILayout.Label(new GUIContent(string.Format(i18n.MaskHardnessFmt, MaskHardness.ToString("F2")), i18n.MaskHardnessTooltip));
+				MaskHardness = GUILayout.HorizontalSlider(MaskHardness, 0f, 1f);
+				GUILayout.BeginHorizontal();
+				if (GUILayout.Toggle(BrushFalloff == FalloffMode.Linear, i18n.FalloffLinear, "Button"))
+					BrushFalloff = FalloffMode.Linear;
+				if (GUILayout.Toggle(BrushFalloff == FalloffMode.Smooth, i18n.FalloffSmooth, "Button"))
+					BrushFalloff = FalloffMode.Smooth;
+				if (GUILayout.Toggle(BrushFalloff == FalloffMode.Sharp, i18n.FalloffSharp, "Button"))
+					BrushFalloff = FalloffMode.Sharp;
+				GUILayout.EndHorizontal();
 			}
 			else
 			{

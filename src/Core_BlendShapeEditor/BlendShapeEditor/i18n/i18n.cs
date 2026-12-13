@@ -55,6 +55,8 @@ namespace BlendShapeEditor
         public static string MaskSelect;
         public static string MaskSelectTooltip;
         public static string MaskStrengthFmt;
+        public static string MaskHardnessFmt;
+        public static string MaskHardnessTooltip;
         public static string MaskPaintHint;
         public static string MaskSelectHint;
         public static string MaskCountFmt;

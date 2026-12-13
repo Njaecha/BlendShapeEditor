@@ -280,10 +280,28 @@ namespace BlendShapeEditor
 				return;
 
 			CollectConnectedToHit(result, _maskPaintHits);
+			Vector3[] positions = _session.Positions;
+			Transform space = _session.Space;
+			float localRadius = space.InverseTransformVector(new Vector3(Window.BrushRadius, 0f, 0f)).magnitude;
+			if (localRadius <= 0f)
+				return;
+			Vector3 center = space.InverseTransformPoint(result.HitPoint);
 			bool erase = e.control;
 			float amount = Window.MaskStrength;
-			foreach (KeyValuePair<int, float> hit in _maskPaintHits)
-				MaskVertex(hit.Key, hit.Value * amount, erase);
+			float hardness = Window.MaskHardness;
+			foreach (int vertex in _maskPaintHits.Keys)
+			{
+				float distance = Vector3.Distance(positions[vertex], center) / localRadius;
+				MaskVertex(vertex, MaskFalloff(distance, hardness) * amount, erase);
+			}
+		}
+
+		/// Full strength inside `hardness` of the radius, then the brush falloff across the remaining ring.
+		private float MaskFalloff(float normalizedDistance, float hardness)
+		{
+			if (normalizedDistance <= hardness || hardness >= 1f)
+				return normalizedDistance <= 1f ? 1f : 0f;
+			return _session.CalculateFalloff((normalizedDistance - hardness) / (1f - hardness));
 		}
 
 		/// The vertices of `result` reachable from the one nearest the hit point by walking mesh edges without
