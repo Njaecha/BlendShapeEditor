@@ -290,6 +290,7 @@ namespace BlendShapeEditor
 				return;
 
 			_displayMesh.Clear();
+			MeshHelper.FitIndexFormat(_displayMesh, sourceMesh.vertexCount);
 			_displayMesh.vertices = sourceMesh.vertices;
 			_displayMesh.normals = sourceMesh.normals;
 			_displayMesh.uv = sourceMesh.uv;

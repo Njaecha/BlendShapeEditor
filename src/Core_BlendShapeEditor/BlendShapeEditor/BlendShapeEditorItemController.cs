@@ -50,6 +50,10 @@ namespace BlendShapeEditor
 
 		public List<Renderer> GetAllRenderers() => CollectItemRenderers(transform);
 
+		/// Carries the layer stacks covering `renderer` over a change of its mesh.
+		internal void RemapLayers(Renderer renderer, Api.IVertexRemap remap) =>
+			DeformDataRemap.Remap(_deformDataMap.Values, RootTransform, renderer, remap);
+
 		public List<Renderer> CollectItemRenderers(Transform root)
 		{
 			var result = new List<Renderer>();

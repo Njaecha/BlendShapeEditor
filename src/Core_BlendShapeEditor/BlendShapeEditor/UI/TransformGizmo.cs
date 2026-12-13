@@ -5,8 +5,8 @@ using UnityEngine;
 
 namespace BlendShapeEditor
 {
-	/// Vertex transform gizmo: owns the selection's soft/mirror weights and applies the drags of its
-	/// GizmoHandle to layer deltas.
+	/// Vertex transform gizmo: owns the selection's soft/mirror weights and turns the drags of its GizmoHandle into
+	/// world displacements per vertex, which its target applies (the active layer for the main gizmo).
 	public class TransformGizmo
 	{
 		public GizmoMode Mode { get => _handle.Mode; set => _handle.Mode = value; }
@@ -15,6 +15,8 @@ namespace BlendShapeEditor
 		public float SoftSelectionRadius { get; set; } = 0.1f;
 		public float SizeFactor { get => _handle.SizeFactor; set => _handle.SizeFactor = value; }
 		public FalloffMode SoftFalloff { get; set; } = FalloffMode.Smooth;
+		/// Share of the soft radius that moves at full strength; the falloff curve spans the remaining ring.
+		public float SoftHardness { get; set; }
 		public float SharpExponent { get; set; } = 3f;
 		public SoftSelectMode SoftMode { get; set; }
 		public GizmoEnums HoveredAxis => _handle.HoveredAxis;
@@ -30,7 +32,6 @@ namespace BlendShapeEditor
 		public bool SymmetryEnabled { get; set; }
 		public MirrorPlane Mirror { get; set; }
 		public EditSession Session { get; set; }
-		public Dictionary<int, Vector3> DragStartDeltas => _dragStartDeltas;
 
 		public void SetObjectRoot(Transform root)
 		{
@@ -341,6 +342,9 @@ namespace BlendShapeEditor
 		public float CalculateFalloff(float normalizedDist)
 		{
 			normalizedDist = Mathf.Clamp01(normalizedDist);
+			if (normalizedDist <= SoftHardness || SoftHardness >= 1f)
+				return 1f;
+			normalizedDist = (normalizedDist - SoftHardness) / (1f - SoftHardness);
 			switch (SoftFalloff)
 			{
 				case FalloffMode.Linear:
@@ -373,32 +377,29 @@ namespace BlendShapeEditor
 			_handle.ClearHover();
 		}
 
-		public bool BeginDrag(Vector2 mouseScreen, Camera cam, Transform xform, DeformLayer layer, Vector3[] vertices)
+		public bool BeginDrag(Vector2 mouseScreen, Camera cam, Transform xform, Api.IVertexDisplacementTarget target, Vector3[] vertices)
 		{
-			if (_handle.HoveredAxis == GizmoEnums.None || !HasTarget || layer == null)
+			if (_handle.HoveredAxis == GizmoEnums.None || !HasTarget || target == null)
 				return false;
 
 			SyncHandle(xform);
 			_handle.BeginDrag(mouseScreen);
 			_dragStartCentroidWorld = _handle.DragStartPivot;
-			_dragStartDeltas.Clear();
 			_dragStartPositions.Clear();
 
-			Vector3[] deltas = layer.Deltas;
-			foreach (int key in _combinedSoftWeights.Select(pair => pair.Key).Where(key => key >= 0 && key < deltas.Length && key < vertices.Length))
-			{
-				_dragStartDeltas[key] = deltas[key];
+			foreach (int key in _combinedSoftWeights.Select(pair => pair.Key).Where(key => key >= 0 && key < vertices.Length))
 				_dragStartPositions[key] = vertices[key];
-			}
+			_target = target;
+			_target.BeginDisplacement(_dragStartPositions.Keys);
 
 			if (!HasMirrorTarget || !xform || Mirror == null) return true;
 			_dragStartMirrorCentroidWorld = Mirror.ReflectPoint(_dragStartCentroidWorld);
 			return true;
 		}
 
-		public void UpdateDrag(Vector2 mouseScreen, Camera cam, Transform xform, DeformLayer layer, Vector3[] vertices)
+		public void UpdateDrag(Vector2 mouseScreen, Camera cam, Transform xform, Vector3[] vertices)
 		{
-			if (!_handle.IsDragging || layer == null || !cam)
+			if (!_handle.IsDragging || _target == null || !cam)
 				return;
 
 			SyncHandle(xform);
@@ -407,40 +408,38 @@ namespace BlendShapeEditor
 				switch (Mode)
 				{
 					case GizmoMode.Translate:
-						ApplyTranslate(drag.Translation, xform, layer.Deltas);
+						ApplyTranslate(drag.Translation);
 						break;
 					case GizmoMode.Rotate:
-						ApplyRotate(drag.Angle, drag.RotationAxis, xform, layer.Deltas);
+						ApplyRotate(drag.Angle, drag.RotationAxis, xform);
 						break;
 					case GizmoMode.Scale:
-						ApplyScale(drag.ScaleFactor, drag.Uniform, drag.ScaleAxis, xform, layer.Deltas);
+						ApplyScale(drag.ScaleFactor, drag.Uniform, drag.ScaleAxis, xform);
 						break;
 					default:
 						throw new ArgumentOutOfRangeException();
 				}
 			}
-			layer.Dirty = true;
 			UpdateCentroid(vertices);
 		}
 
 		public void EndDrag()
 		{
 			_handle.EndDrag();
+			_target?.EndDisplacement();
+			_target = null;
 		}
 
-		private void ApplyTranslate(Vector3 dispWorld, Transform xform, Vector3[] deltas)
+		private void ApplyTranslate(Vector3 dispWorld)
 		{
 			foreach (KeyValuePair<int, float> pair in _softWeights)
 			{
-				int key = pair.Key;
-				if (!_dragStartDeltas.TryGetValue(key, out Vector3 startDelta) || key < 0 ||
-				    key >= deltas.Length) continue;
-				Vector3 bindDelta = WorldToBindDelta(key, dispWorld, xform);
-				deltas[key] = startDelta + bindDelta * Weight(pair);
+				if (!_dragStartPositions.ContainsKey(pair.Key)) continue;
+				_target.SetDisplacement(pair.Key, dispWorld * Weight(pair));
 			}
 
 			if (HasMirrorTarget && SymmetryEnabled && Mirror != null)
-				ApplyMirrorTranslate(dispWorld, xform, deltas);
+				ApplyMirrorTranslate(dispWorld);
 		}
 
 		/// A vertex's soft weight, scaled down by the mask so masked vertices stay frozen.
@@ -450,39 +449,28 @@ namespace BlendShapeEditor
 			return mask == null || mask.IsEmpty ? pair.Value : pair.Value * mask.Freedom(pair.Key);
 		}
 
-		private Vector3 WorldToBindDelta(int vertexIdx, Vector3 worldDisp, Transform xform)
-		{
-			if (Session == null) return xform ? xform.InverseTransformVector(worldDisp) : worldDisp;
-			Session.WorldDeltaToBindDelta(vertexIdx, worldDisp, out Vector3 result);
-			return result;
-		}
-
-		private void ApplyRotate(float angle, Vector3 axisWorld, Transform xform, Vector3[] deltas)
+		private void ApplyRotate(float angle, Vector3 axisWorld, Transform xform)
 		{
 			Quaternion rot = Quaternion.AngleAxis(angle, axisWorld);
 			foreach (KeyValuePair<int, float> pair in _softWeights)
 			{
 				int key = pair.Key;
-				if (!_dragStartDeltas.TryGetValue(key, out Vector3 startDelta) ||
-				    !_dragStartPositions.TryGetValue(key, out Vector3 startPos) || key < 0 ||
-				    key >= deltas.Length) continue;
+				if (!_dragStartPositions.TryGetValue(key, out Vector3 startPos)) continue;
 				Vector3 fromCenter = (xform ? xform.TransformPoint(startPos) : startPos) - _dragStartCentroidWorld;
 				Vector3 worldDisp = Quaternion.Slerp(Quaternion.identity, rot, Weight(pair)) * fromCenter - fromCenter;
-				deltas[key] = startDelta + WorldToBindDelta(key, worldDisp, xform);
+				_target.SetDisplacement(key, worldDisp);
 			}
 
 			if (HasMirrorTarget && SymmetryEnabled && Mirror != null)
-				ApplyMirrorRotate(angle, axisWorld, xform, deltas);
+				ApplyMirrorRotate(angle, axisWorld, xform);
 		}
 
-		private void ApplyScale(float factor, bool uniform, Vector3 scaleAxis, Transform xform, Vector3[] deltas)
+		private void ApplyScale(float factor, bool uniform, Vector3 scaleAxis, Transform xform)
 		{
 			foreach (KeyValuePair<int, float> pair in _softWeights)
 			{
 				int key = pair.Key;
-				if (!_dragStartDeltas.TryGetValue(key, out Vector3 startDelta) ||
-				    !_dragStartPositions.TryGetValue(key, out Vector3 startPos) || key < 0 ||
-				    key >= deltas.Length) continue;
+				if (!_dragStartPositions.TryGetValue(key, out Vector3 startPos)) continue;
 				Vector3 fromCenter = (xform ? xform.TransformPoint(startPos) : startPos) - _dragStartCentroidWorld;
 				float scaleFactor = Mathf.Lerp(1f, factor, Weight(pair));
 				Vector3 scaled;
@@ -496,50 +484,44 @@ namespace BlendShapeEditor
 					scaled = fromCenter - scaleAxis * proj + scaleAxis * (proj * scaleFactor);
 				}
 				Vector3 worldDisp = scaled - fromCenter;
-				deltas[key] = startDelta + WorldToBindDelta(key, worldDisp, xform);
+				_target.SetDisplacement(key, worldDisp);
 			}
 
 			if (HasMirrorTarget && SymmetryEnabled && Mirror != null)
-				ApplyMirrorScale(factor, uniform, uniform ? Vector3.zero : Mirror.ReflectVector(scaleAxis), xform, deltas);
+				ApplyMirrorScale(factor, uniform, uniform ? Vector3.zero : Mirror.ReflectVector(scaleAxis), xform);
 		}
 
-		private void ApplyMirrorTranslate(Vector3 dispWorld, Transform xform, Vector3[] deltas)
+		private void ApplyMirrorTranslate(Vector3 dispWorld)
 		{
 			Vector3 mirroredDisp = Mirror.ReflectVector(dispWorld);
 			foreach (KeyValuePair<int, float> pair in _mirrorWeights)
 			{
 				int key = pair.Key;
-				if (_softWeights.ContainsKey(key) || !_dragStartDeltas.TryGetValue(key, out Vector3 startDelta) ||
-				    key < 0 || key >= deltas.Length) continue;
-				Vector3 bindDelta = WorldToBindDelta(key, mirroredDisp, xform);
-				deltas[key] = startDelta + bindDelta * Weight(pair);
+				if (_softWeights.ContainsKey(key) || !_dragStartPositions.ContainsKey(key)) continue;
+				_target.SetDisplacement(key, mirroredDisp * Weight(pair));
 			}
 		}
 
-		private void ApplyMirrorRotate(float angle, Vector3 axW, Transform xform, Vector3[] deltas)
+		private void ApplyMirrorRotate(float angle, Vector3 axW, Transform xform)
 		{
 			Mirror.ReflectRotation(axW, angle, out Vector3 mirrorAxis, out float mirrorAngle);
 			Quaternion rot = Quaternion.AngleAxis(mirrorAngle, mirrorAxis);
 			foreach (KeyValuePair<int, float> pair in _mirrorWeights)
 			{
 				int key = pair.Key;
-				if (_softWeights.ContainsKey(key) || !_dragStartDeltas.TryGetValue(key, out Vector3 startDelta) ||
-				    !_dragStartPositions.TryGetValue(key, out Vector3 startPos) || key < 0 ||
-				    key >= deltas.Length) continue;
+				if (_softWeights.ContainsKey(key) || !_dragStartPositions.TryGetValue(key, out Vector3 startPos)) continue;
 				Vector3 fromCenter = (xform ? xform.TransformPoint(startPos) : startPos) - _dragStartMirrorCentroidWorld;
 				Vector3 worldDisp = Quaternion.Slerp(Quaternion.identity, rot, Weight(pair)) * fromCenter - fromCenter;
-				deltas[key] = startDelta + WorldToBindDelta(key, worldDisp, xform);
+				_target.SetDisplacement(key, worldDisp);
 			}
 		}
 
-		private void ApplyMirrorScale(float factor, bool uniform, Vector3 scaleAxisWorld, Transform xform, Vector3[] deltas)
+		private void ApplyMirrorScale(float factor, bool uniform, Vector3 scaleAxisWorld, Transform xform)
 		{
 			foreach (KeyValuePair<int, float> pair in _mirrorWeights)
 			{
 				int key = pair.Key;
-				if (_softWeights.ContainsKey(key) || !_dragStartDeltas.TryGetValue(key, out Vector3 startDelta) ||
-				    !_dragStartPositions.TryGetValue(key, out Vector3 startPos) || key < 0 ||
-				    key >= deltas.Length) continue;
+				if (_softWeights.ContainsKey(key) || !_dragStartPositions.TryGetValue(key, out Vector3 startPos)) continue;
 				Vector3 fromCenter = (xform ? xform.TransformPoint(startPos) : startPos) - _dragStartMirrorCentroidWorld;
 				float scaleFactor = Mathf.Lerp(1f, factor, Weight(pair));
 				Vector3 scaled;
@@ -553,7 +535,7 @@ namespace BlendShapeEditor
 					scaled = fromCenter - scaleAxisWorld * proj + scaleAxisWorld * (proj * scaleFactor);
 				}
 				Vector3 worldDisp = scaled - fromCenter;
-				deltas[key] = startDelta + WorldToBindDelta(key, worldDisp, xform);
+				_target.SetDisplacement(key, worldDisp);
 			}
 		}
 
@@ -609,7 +591,7 @@ namespace BlendShapeEditor
 		private Quaternion _localOrientation = Quaternion.identity;
 		private Transform _objectRoot;
 		private Vector3 _dragStartCentroidWorld;
-		private readonly Dictionary<int, Vector3> _dragStartDeltas = new Dictionary<int, Vector3>();
+		private Api.IVertexDisplacementTarget _target;
 		private readonly Dictionary<int, Vector3> _dragStartPositions = new Dictionary<int, Vector3>();
 
 		private static readonly Color COL_SOFT = new Color(0.4f, 0.7f, 1f, 0.3f);

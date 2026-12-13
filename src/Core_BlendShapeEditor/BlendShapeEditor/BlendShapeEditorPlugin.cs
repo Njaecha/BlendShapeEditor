@@ -98,6 +98,7 @@ namespace BlendShapeEditor
         public static ConfigEntry<KeyboardShortcut> KeyMirror { get; private set; }
         public static ConfigEntry<KeyboardShortcut> KeyHideOverlay { get; private set; }
         public static ConfigEntry<KeyboardShortcut> KeyToggleWeld { get; private set; }
+        public static ConfigEntry<KeyboardShortcut> KeySelectLinked { get; private set; }
 
         public static ConfigEntry<KeyboardShortcut> KeyLayerDown { get; private set; }
         public static ConfigEntry<KeyboardShortcut> KeyLayerUp { get; private set; }
@@ -241,6 +242,10 @@ namespace BlendShapeEditor
             KeyToggleWeld = Config.Bind("Shortcuts - General", "Toggle Weld",
                 new KeyboardShortcut(KeyCode.None),
                 "Toggle vertex welding");
+
+            KeySelectLinked = Config.Bind("Shortcuts - General", "Select Linked",
+                new KeyboardShortcut(KeyCode.L),
+                "Select everything connected to the face under the cursor (hold Ctrl to deselect). Works in gizmo mode, the mask and selection panels.");
 
             KeyCycleFalloff = Config.Bind("Shortcuts - General", "Cycle Falloff",
                 new KeyboardShortcut(KeyCode.S, KeyCode.LeftShift),

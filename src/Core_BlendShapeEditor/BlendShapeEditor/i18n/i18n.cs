@@ -65,9 +65,21 @@ namespace BlendShapeEditor
         public static string MaskClear;
         public static string MaskClearTooltip;
 
+        // Linked selection
+        public static string SelectLinkedFmt;
+        public static string SelectLinkedTooltip;
+        public static string LinkDelimitSeam;
+        public static string LinkDelimitSeamTooltip;
+        public static string LinkDelimitRenderer;
+        public static string LinkDelimitRendererTooltip;
+        public static string LinkDelimitAngle;
+        public static string LinkDelimitAngleTooltip;
+        public static string LinkMaxAngleFmt;
+
         // Hint fragments
         public static string ScrollHint;
         public static string AltScrollHint;
+        public static string CtrlScrollHint;
 
         // Brush tools — plain names retained for HUD
         public static string MoveTool;
@@ -125,6 +137,8 @@ namespace BlendShapeEditor
         public static string BrushVolumeTooltip;
         public static string BrushSurfaceTooltip;
         public static string SoftSelectionRadiusFmt;
+        public static string SoftSelectionHardnessFmt;
+        public static string SoftSelectionHardnessTooltip;
         public static string VertexDisplayAll;
         public static string VertexDisplayBackface;
         public static string VertexDisplayInteract;

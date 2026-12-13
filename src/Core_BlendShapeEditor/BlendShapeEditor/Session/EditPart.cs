@@ -13,6 +13,10 @@ namespace BlendShapeEditor
 		public int Offset { get; internal set; }
 		public int VertexCount => _localVertices?.Length ?? 0;
 
+		/// Where this part's faces start in the session's global face range, and how many it has.
+		public int FaceOffset { get; internal set; }
+		public int FaceCount { get; internal set; }
+
 		/// Vertices / normals in the collider's (= renderer's) local space, as last refreshed.
 		public Vector3[] LocalVertices => _localVertices;
 		public Vector3[] LocalNormals => _localNormals;
@@ -39,13 +43,14 @@ namespace BlendShapeEditor
 						return null;
 					Mesh sharedMesh = mf.sharedMesh;
 					using (MeshHelper.ForceReadable())
-						part._bakedMesh = new Mesh
-						{
-							vertices = sharedMesh.vertices,
-							normals = sharedMesh.normals,
-							uv = sharedMesh.uv,
-							triangles = sharedMesh.triangles
-						};
+					{
+						part._bakedMesh = new Mesh();
+						MeshHelper.FitIndexFormat(part._bakedMesh, sharedMesh.vertexCount);
+						part._bakedMesh.vertices = sharedMesh.vertices;
+						part._bakedMesh.normals = sharedMesh.normals;
+						part._bakedMesh.uv = sharedMesh.uv;
+						part._bakedMesh.triangles = sharedMesh.triangles;
+					}
 					part._bakedMesh.RecalculateBounds();
 					break;
 				}

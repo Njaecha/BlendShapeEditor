@@ -57,6 +57,10 @@ namespace BlendShapeEditor
 
 		public List<Renderer> GetAllRenderers() => CollectCharacterRenderers(ChaControl, RootTransform);
 
+		/// Carries the layer stacks covering `renderer` over a change of its mesh.
+		internal void RemapLayers(Renderer renderer, Api.IVertexRemap remap) =>
+			DeformDataRemap.Remap(_sessionData.Values, RootTransform, renderer, remap);
+
 		protected override void OnReload(GameMode currentGameMode, bool maintainState)
 		{
 			if (!maintainState)

@@ -17,6 +17,21 @@ namespace BlendShapeEditor
 #endif
 		}
 
+		/// Lets `mesh` index `vertexCount` vertices: above 65535 that takes 32-bit indices (KKS only; KK's Unity has none,
+		/// and its meshes never get that large). Set it before assigning indices.
+		public static void FitIndexFormat(Mesh mesh, int vertexCount)
+		{
+#if KKS
+			if (!mesh)
+				return;
+			UnityEngine.Rendering.IndexFormat format = vertexCount > 65535
+				? UnityEngine.Rendering.IndexFormat.UInt32
+				: UnityEngine.Rendering.IndexFormat.UInt16;
+			if (mesh.indexFormat != format)
+				mesh.indexFormat = format;
+#endif
+		}
+
 		private static readonly HashSet<int> _clonedMeshIds = new HashSet<int>();
 		private static readonly Dictionary<int, Mesh> _originalMeshes = new Dictionary<int, Mesh>();
 

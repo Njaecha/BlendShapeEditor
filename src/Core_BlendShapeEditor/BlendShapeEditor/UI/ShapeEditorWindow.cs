@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using BepInEx.Configuration;
+using BlendShapeEditor.Api;
 using JetBrains.Annotations;
 using KKAPI.Utilities;
 using UnityEngine;
@@ -18,34 +19,13 @@ namespace BlendShapeEditor
 		public OpMode OperationMode { get; set; }
 		public BrushToolType SelectedBrushTool { get; set; }
 		public float BrushRadius { get; set; }
+		public LinkDelimit LinkDelimit { get; set; } = LinkDelimit.Seam;
+		public float LinkMaxAngle { get; set; } = 30f;
 		public float BrushStrength { get; set; }
 		public FalloffMode BrushFalloff { get; set; }
 		/// Brushes only reach the mesh surface under the cursor instead of everything inside their sphere.
 		public bool BrushSurfaceMode { get; set; }
 		public bool MirrorEnabled { get; set; }
-		/// While true, the layer list is replaced by the mirror plane controls and brush/gizmo input is suspended.
-		public bool MirrorConfiguring { get; set; }
-		public string[] MirrorSnapTargetNames { get; set; }
-		public int MirrorSnapTargetIndex { get; set; }
-		public int MirrorSnapAxis { get; set; }
-		public int DeferMirrorSnapAxis { get; set; } = -1;
-		public bool DeferMirrorReset { get; set; }
-		/// Plane gizmo mode while configuring: 0 = translate, 1 = rotate.
-		public int MirrorGizmoModeIndex { get; set; }
-		/// "Center between two vertices": clicks in the viewport pick vertices until confirmed or cancelled.
-		public bool MirrorPicking { get; set; }
-		public int MirrorPickCount { get; set; }
-		public bool MirrorPickValid { get; set; }
-		public bool DeferMirrorPickConfirm { get; set; }
-		/// While true, the layer list is replaced by the mask controls and brush/gizmo input builds the mask instead.
-		public bool MaskConfiguring { get; set; }
-		/// How the mask is built while configuring: 0 = paint with the brush, 1 = select vertices.
-		public int MaskToolIndex { get; set; }
-		public float MaskStrength { get; set; } = 1f;
-		/// Share of the brush radius that paints the mask at full strength; the falloff only covers the rest.
-		public float MaskHardness { get; set; } = 0.5f;
-		/// Number of masked vertices, written by the overlay.
-		public int MaskedVertexCount { get; set; }
 		public int GizmoModeIndex { get; set; }
 		/// Selection-only state: the gizmo is neither drawn nor hit-tested. Toggled by re-picking the active mode.
 		public bool GizmoHidden { get; set; }
@@ -55,6 +35,7 @@ namespace BlendShapeEditor
 		public float GizmoSoftRadius { get; set; }
 		public float GizmoSizeFactor { get; set; }
 		public FalloffMode GizmoFalloff { get; set; }
+		public float GizmoSoftHardness { get; set; }
 		public bool DeferSkinningDiagnostic { get; set; }
 		public WireframeDisplayType WireframeDisplayMode { get; set; } = WireframeDisplayType.BackfaceCulling;
 		public VertexDisplayType VertexDisplayMode { get; set; } = VertexDisplayType.BackfaceCulling;
@@ -219,9 +200,15 @@ namespace BlendShapeEditor
 				GUI.color = Color.yellow;
 				GUILayout.Label(i18n.NoLayerWarning);
 				GUI.color = guic;
-				MirrorConfiguring = false;
-				MaskConfiguring = false;
-				DrawLayerPanel(activeDeformData);
+				// Mask and the mirror configuration go with the sculpting controls; extension tools work on the mesh,
+				// not on layers, so they are there without any.
+				if (ActivePanel != null && IsBuiltIn(ActivePanel))
+					ActivePanel = null;
+				DrawExtensionToggles();
+				if (_layoutPanel != null)
+					DrawExtensionPanel();
+				else
+					DrawLayerPanel(activeDeformData);
 				GUILayout.FlexibleSpace();
 				DrawPreviewSlider();
 				return;
@@ -254,17 +241,16 @@ namespace BlendShapeEditor
 
 			DrawWeldControls();
 			DrawMirrorControls();
-			DrawMaskControls();
-			if (MirrorConfiguring)
-				DrawMirrorConfigPanel();
-			else if (MaskConfiguring)
-				DrawMaskConfigPanel();
+			DrawPanelToggle(Overlay?.MaskTool);
+			DrawExtensionToggles();
+			if (_layoutPanel != null)
+				DrawExtensionPanel();
 			else
 				DrawLayerPanel(activeDeformData);
 			GUILayout.Space(5f);
-			// The mirror panel's list stretches with FlexibleSpace weight itself (see FlexibleExpandHeight), so it
-			// takes exactly the space this FlexibleSpace would take in layer mode.
-			if (!MirrorConfiguring)
+			// A panel that fills the height (e.g. the mirror configuration's list) stretches with FlexibleSpace weight
+			// itself (see FlexibleExpandHeight), so it takes exactly the space this FlexibleSpace would take otherwise.
+			if (_layoutPanel == null || !_layoutPanel.FillsHeight)
 				GUILayout.FlexibleSpace();
 			DrawPreviewSlider();
 			DrawBakeControls();
@@ -408,13 +394,13 @@ namespace BlendShapeEditor
 				GUILayout.BeginHorizontal();
 				Color guic = GUI.color;
 				GUI.color = BSE.BrushColorMove.Value;
-				if ((!MirrorConfiguring && Hotkey(BSE.KeyBrushMove)) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Move, new GUIContent(string.Format(i18n.MoveToolLabelFmt, BSE.KeyBrushMove.S()), string.Format(i18n.MoveToolTooltipFmt, BSE.KeyBrushMove.S())), "Button"))
+				if ((ActivePanel == null && Hotkey(BSE.KeyBrushMove)) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Move, new GUIContent(string.Format(i18n.MoveToolLabelFmt, BSE.KeyBrushMove.S()), string.Format(i18n.MoveToolTooltipFmt, BSE.KeyBrushMove.S())), "Button"))
 					SelectedBrushTool = BrushToolType.Move;
 				GUI.color = BSE.BrushColorSmooth.Value;
-				if ((!MirrorConfiguring && Hotkey(BSE.KeyBrushSmooth)) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Smooth, new GUIContent(string.Format(i18n.SmoothToolLabelFmt, BSE.KeyBrushSmooth.S()), string.Format(i18n.SmoothToolTooltipFmt, BSE.KeyBrushSmooth.S())), "Button"))
+				if ((ActivePanel == null && Hotkey(BSE.KeyBrushSmooth)) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Smooth, new GUIContent(string.Format(i18n.SmoothToolLabelFmt, BSE.KeyBrushSmooth.S()), string.Format(i18n.SmoothToolTooltipFmt, BSE.KeyBrushSmooth.S())), "Button"))
 					SelectedBrushTool = BrushToolType.Smooth;
 				GUI.color = BSE.BrushColorInflate.Value;
-				if ((!MirrorConfiguring && Hotkey(BSE.KeyBrushInflate)) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Inflate, new GUIContent(string.Format(i18n.InflateToolLabelFmt, BSE.KeyBrushInflate.S()), string.Format(i18n.InflateToolTooltipFmt, BSE.KeyBrushInflate.S())), "Button"))
+				if ((ActivePanel == null && Hotkey(BSE.KeyBrushInflate)) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Inflate, new GUIContent(string.Format(i18n.InflateToolLabelFmt, BSE.KeyBrushInflate.S()), string.Format(i18n.InflateToolTooltipFmt, BSE.KeyBrushInflate.S())), "Button"))
 					SelectedBrushTool = BrushToolType.Inflate;
 				GUI.color = guic;
 				if (GUILayout.Button(new GUIContent("▼", "Open advanced brush selection"), _smallButtonStyle, GUILayout.Width(20f)))
@@ -487,18 +473,17 @@ namespace BlendShapeEditor
 			if (Event.current.type != EventType.Layout)
 				return;
 			_layoutMode = OperationMode;
-			_layoutMaskTool = MaskToolIndex;
+			_layoutPanel = ActivePanel;
 		}
 
 		private OpMode _layoutMode;
-		private int _layoutMaskTool;
 
 		/// A mode button; picking the mode that is already active (button or hotkey) toggles the gizmo off,
 		/// leaving a selection-only state, and picking any mode brings it back.
 		private void DrawGizmoModeToggle(int mode, ConfigEntry<KeyboardShortcut> key, string labelFmt)
 		{
 			bool active = GizmoModeIndex == mode && !GizmoHidden;
-			bool pressed = !MirrorConfiguring && Hotkey(key);
+			bool pressed = ActivePanel == null && Hotkey(key);
 			if (GUILayout.Toggle(active, string.Format(labelFmt, key.S()), "Button", GUILayout.Width((_windowRect.width-10)/3-10)) != active)
 				pressed = true;
 			if (!pressed)
@@ -546,6 +531,9 @@ namespace BlendShapeEditor
 			GUILayout.EndHorizontal();
 			GizmoSizeFactor = GUILayout.HorizontalSlider(GizmoSizeFactor, 0.01f, 0.15f);
 
+			if (Overlay != null && MeshSelection.DrawLinkedControls(Overlay))
+				Overlay.SelectLinkedFromSelection();
+
 			if (Hotkey(BSE.KeyGizmoSoftSelection)) GizmoSoftSelection = !GizmoSoftSelection;
 			GUILayout.BeginHorizontal();
 			GizmoSoftSelection = GUILayout.Toggle(GizmoSoftSelection, i18n.SoftSelection);
@@ -569,6 +557,12 @@ namespace BlendShapeEditor
 				GUILayout.Label(i18n.ScrollHint, _labelTextRightStyle);
 				GUILayout.EndHorizontal();
 				GizmoSoftRadius = GUILayout.HorizontalSlider(GizmoSoftRadius, 0.001f, 0.5f);
+
+				GUILayout.BeginHorizontal();
+				GUILayout.Label(new GUIContent(string.Format(i18n.SoftSelectionHardnessFmt, GizmoSoftHardness.ToString("F2")), i18n.SoftSelectionHardnessTooltip));
+				GUILayout.Label(i18n.CtrlScrollHint, _labelTextRightStyle);
+				GUILayout.EndHorizontal();
+				GizmoSoftHardness = GUILayout.HorizontalSlider(GizmoSoftHardness, 0f, 1f);
 
 				GUILayout.BeginHorizontal();
 				if (GUILayout.Toggle(GizmoFalloff == FalloffMode.Linear, i18n.FalloffLinear, "Button"))
@@ -655,173 +649,78 @@ namespace BlendShapeEditor
 			MirrorEnabled = GUILayout.Toggle(MirrorEnabled, i18n.Mirror);
 			GUILayout.Label($"[{BSE.KeyMirror.S()}]", _labelTextRightStyle);
 			GUILayout.EndHorizontal();
-			if (!MirrorEnabled)
+			// the plane configuration only shows while symmetry is on (its panel hides itself otherwise)
+			DrawPanelToggle(Overlay?.MirrorTool);
+		}
+
+		/// A toggle per registered extension panel (see EditorExtensions), below the Mask toggle.
+		private void DrawExtensionToggles()
+		{
+			foreach (EditorPanel panel in EditorExtensions.Panels)
+				DrawPanelToggle(panel);
+		}
+
+		/// A panel's toggle: tinted while open, disabled with the reason as tooltip while unavailable, hidden when the
+		/// panel gives no reason. Opening one closes the open one.
+		private void DrawPanelToggle(EditorPanel panel)
+		{
+			IEditContext context = Overlay;
+			if (panel == null || context == null)
+				return;
+			bool open = ActivePanel == panel;
+			bool available;
+			string reason;
+			string label;
+			try
 			{
-				MirrorConfiguring = false;
+				available = panel.IsAvailable(context, out reason);
+				label = panel.ToggleLabel(context);
+			}
+			catch (Exception ex)
+			{
+				available = false;
+				reason = ex.Message;
+				label = panel.GetType().Name;
+			}
+			if (!available && reason == null)
+			{
+				if (open)
+					ActivePanel = null;
 				return;
 			}
+			bool wasEnabled = GUI.enabled;
 			Color prevBackground = GUI.backgroundColor;
-			if (MirrorConfiguring) GUI.backgroundColor = BSE.MirrorConfigColor.Value;
-			MirrorConfiguring = GUILayout.Toggle(MirrorConfiguring,
-				new GUIContent(MirrorConfiguring ? i18n.MirrorConfigureClose : i18n.MirrorConfigure, i18n.MirrorConfigureTooltip), "Button");
+			GUI.enabled = wasEnabled && (available || open);
+			if (open) GUI.backgroundColor = panel.Tint;
+			bool toggled = GUILayout.Toggle(open, new GUIContent(label, available ? panel.Tooltip : reason), "Button");
 			GUI.backgroundColor = prevBackground;
-			if (MirrorConfiguring)
-				MaskConfiguring = false;
+			GUI.enabled = wasEnabled;
+			if (toggled != open)
+				ActivePanel = toggled ? panel : null;
 		}
 
-		private void DrawMaskControls()
-		{
-			Color prevBackground = GUI.backgroundColor;
-			if (MaskConfiguring) GUI.backgroundColor = BSE.MaskConfigColor.Value;
-			string label;
-			if (MaskConfiguring)
-				label = i18n.MaskConfigureClose;
-			else if (MaskedVertexCount > 0)
-				label = string.Format(i18n.MaskConfigureActiveFmt, MaskedVertexCount);
-			else
-				label = i18n.MaskConfigure;
-			bool configuring = GUILayout.Toggle(MaskConfiguring, new GUIContent(label, i18n.MaskConfigureTooltip), "Button");
-			GUI.backgroundColor = prevBackground;
-			if (configuring && !MaskConfiguring)
-				MirrorConfiguring = false;
-			MaskConfiguring = configuring;
-		}
+		private bool IsBuiltIn(EditorPanel panel) => Overlay != null && (panel == Overlay.MaskTool || panel == Overlay.MirrorTool);
 
-		/// Shown in place of the layer list while configuring the mask, tinted like its toggle above.
-		private void DrawMaskConfigPanel()
+		/// The open extension panel, in place of the layer list and tinted like its toggle.
+		private void DrawExtensionPanel()
 		{
+			EditorPanel panel = _layoutPanel;
 			Color prevBackground = GUI.backgroundColor;
-			GUI.backgroundColor = BSE.MaskConfigColor.Value;
+			GUI.backgroundColor = panel.Tint;
 			GUILayout.BeginVertical(GUI.skin.box);
 			GUI.backgroundColor = prevBackground;
-			GUILayout.Label(i18n.MaskHeader, "Box");
-
-			GUILayout.BeginHorizontal();
-			if (GUILayout.Toggle(MaskToolIndex == 0, new GUIContent(i18n.MaskPaint, i18n.MaskPaintTooltip), "Button"))
-				MaskToolIndex = 0;
-			if (GUILayout.Toggle(MaskToolIndex == 1, new GUIContent(i18n.MaskSelect, i18n.MaskSelectTooltip), "Button"))
-				MaskToolIndex = 1;
-			GUILayout.EndHorizontal();
-
-			if (_layoutMaskTool == 0)
-			{
-				GUILayout.BeginHorizontal();
-				GUILayout.Label(string.Format(i18n.BrushRadiusFmt, BrushRadius.ToString("F3")));
-				GUILayout.Label(i18n.ScrollHint, _labelTextRightStyle);
-				GUILayout.EndHorizontal();
-				BrushRadius = GUILayout.HorizontalSlider(BrushRadius, 0.001f, 0.5f);
-				GUILayout.BeginHorizontal();
-				GUILayout.Label(string.Format(i18n.MaskStrengthFmt, MaskStrength.ToString("F2")));
-				GUILayout.Label(i18n.MaskPaintHint, _labelTextRightStyle);
-				GUILayout.EndHorizontal();
-				MaskStrength = GUILayout.HorizontalSlider(MaskStrength, 0.01f, 1f);
-				GUILayout.Label(new GUIContent(string.Format(i18n.MaskHardnessFmt, MaskHardness.ToString("F2")), i18n.MaskHardnessTooltip));
-				MaskHardness = GUILayout.HorizontalSlider(MaskHardness, 0f, 1f);
-				GUILayout.BeginHorizontal();
-				if (GUILayout.Toggle(BrushFalloff == FalloffMode.Linear, i18n.FalloffLinear, "Button"))
-					BrushFalloff = FalloffMode.Linear;
-				if (GUILayout.Toggle(BrushFalloff == FalloffMode.Smooth, i18n.FalloffSmooth, "Button"))
-					BrushFalloff = FalloffMode.Smooth;
-				if (GUILayout.Toggle(BrushFalloff == FalloffMode.Sharp, i18n.FalloffSharp, "Button"))
-					BrushFalloff = FalloffMode.Sharp;
-				GUILayout.EndHorizontal();
-			}
-			else
-			{
-				GUILayout.Label(i18n.MaskSelectHint);
-			}
-			GUILayout.Space(5f);
-
-			GUILayout.Label(string.Format(i18n.MaskCountFmt, MaskedVertexCount));
-			GUILayout.BeginHorizontal();
-			if (GUILayout.Button(new GUIContent(i18n.MaskInvert, i18n.MaskInvertTooltip)))
-				PendingMeshRequest = MeshToolRequest.InvertMask;
-			if (GUILayout.Button(new GUIContent(i18n.MaskClear, i18n.MaskClearTooltip)))
-				PendingMeshRequest = MeshToolRequest.ClearMask;
-			GUILayout.EndHorizontal();
+			GUILayout.Label(panel.Header, "Box");
+			Overlay?.DrawOpenPanel(panel);
 			GUILayout.EndVertical();
 		}
 
-		/// Shown in place of the layer list while configuring; tinted so it reads as one menu with the toggle above.
-		private void DrawMirrorConfigPanel()
-		{
-			Color prevBackground = GUI.backgroundColor;
-			GUI.backgroundColor = BSE.MirrorConfigColor.Value;
-			GUILayout.BeginVertical(GUI.skin.box);
-			GUI.backgroundColor = prevBackground;
-			GUILayout.Label(i18n.MirrorPlaneHeader, "Box");
+		/// The panel chosen in the window (the overlay opens and closes it, and clears it when it may not be open).
+		public EditorPanel ActivePanel { get; set; }
 
-			GUILayout.BeginHorizontal();
-			GUILayout.Label(new GUIContent(i18n.MirrorGizmoLabel, i18n.MirrorGizmoTooltip));
-			GUILayout.FlexibleSpace();
-			if (Hotkey(BSE.KeyGizmoTranslate) || GUILayout.Toggle(MirrorGizmoModeIndex == 0, new GUIContent(string.Format(i18n.TranslateLabelFmt, BSE.KeyGizmoTranslate.S()), i18n.MirrorGizmoTooltip), "Button"))
-				MirrorGizmoModeIndex = 0;
-			if (Hotkey(BSE.KeyGizmoRotate) || GUILayout.Toggle(MirrorGizmoModeIndex == 1, new GUIContent(string.Format(i18n.RotateLabelFmt, BSE.KeyGizmoRotate.S()), i18n.MirrorGizmoTooltip), "Button"))
-				MirrorGizmoModeIndex = 1;
-			GUILayout.EndHorizontal();
-			GUILayout.Space(5f);
+		/// The overlay this window belongs to, which is also the panels' IEditContext.
+		internal ShapePaintOverlay Overlay { get; set; }
 
-			GUILayout.Label(new GUIContent(i18n.MirrorCenterLabel, i18n.MirrorCenterTooltip));
-			if (!MirrorPicking)
-			{
-				if (GUILayout.Button(new GUIContent(i18n.MirrorPickStart, i18n.MirrorPickStartTooltip)))
-					MirrorPicking = true;
-			}
-			else
-			{
-				GUILayout.Label(string.Format(i18n.MirrorPickCountFmt, MirrorPickCount));
-				GUILayout.BeginHorizontal();
-				bool prevEnabled = GUI.enabled;
-				GUI.enabled = prevEnabled && MirrorPickValid;
-				if (GUILayout.Button(i18n.MirrorPickConfirm))
-					DeferMirrorPickConfirm = true;
-				GUI.enabled = prevEnabled;
-				if (GUILayout.Button(i18n.MirrorPickCancel))
-					MirrorPicking = false;
-				GUILayout.EndHorizontal();
-			}
-			GUILayout.Space(5f);
-
-			string[] names = MirrorSnapTargetNames;
-			int count = names?.Length ?? 0;
-			if (count > 0)
-			{
-				// Axis is a sticky choice; clicking a transform in the list snaps the plane to it on that axis
-				GUILayout.BeginHorizontal();
-				GUILayout.Label(new GUIContent(i18n.MirrorSnapLabel, i18n.MirrorSnapTooltip));
-				GUILayout.FlexibleSpace();
-				if (GUILayout.Toggle(MirrorSnapAxis == 0, new GUIContent("X", i18n.MirrorSnapTooltip), "Button", GUILayout.Width(25f)))
-					MirrorSnapAxis = 0;
-				if (GUILayout.Toggle(MirrorSnapAxis == 1, new GUIContent("Y", i18n.MirrorSnapTooltip), "Button", GUILayout.Width(25f)))
-					MirrorSnapAxis = 1;
-				if (GUILayout.Toggle(MirrorSnapAxis == 2, new GUIContent("Z", i18n.MirrorSnapTooltip), "Button", GUILayout.Width(25f)))
-					MirrorSnapAxis = 2;
-				GUILayout.EndHorizontal();
-				// No MinHeight on the scroll view: IMGUI turns any min/max height option into a max height, which
-				// disables stretching. A zero-width 50px strut beside it provides the minimum instead.
-				GUILayout.BeginHorizontal(FlexibleExpandHeight);
-				GUILayoutUtility.GetRect(0f, 50f, GUILayout.Width(0f));
-				_mirrorSnapScroll = GUILayout.BeginScrollView(_mirrorSnapScroll, "Box", FlexibleExpandHeight);
-				for (var i = 0; i < count; i++)
-				{
-					if (GUILayout.Button(new GUIContent(names[i], i18n.MirrorSnapTooltip)))
-					{
-						MirrorSnapTargetIndex = i;
-						DeferMirrorSnapAxis = MirrorSnapAxis;
-					}
-				}
-				GUILayout.EndScrollView();
-				GUILayout.EndHorizontal();
-			}
-			else
-			{
-				GUILayout.FlexibleSpace();
-			}
-			
-			if (GUILayout.Button(new GUIContent(i18n.MirrorReset, i18n.MirrorResetTooltip)))
-				DeferMirrorReset = true;
-			GUILayout.EndVertical();
-		}
+		private EditorPanel _layoutPanel;
 
 		private void DrawLayerPanel(DeformData data)
 		{
@@ -1190,7 +1089,7 @@ namespace BlendShapeEditor
 		}
 
 		private readonly List<KeyboardShortcut> _shortcutsUsed = new List<KeyboardShortcut>();
-		private bool Hotkey(ConfigEntry<KeyboardShortcut> shortcut)
+		internal bool Hotkey(ConfigEntry<KeyboardShortcut> shortcut)
 		{
 			return Hotkey(shortcut.Value);
 		}
@@ -1233,11 +1132,10 @@ namespace BlendShapeEditor
 		private GUIStyle _smallButtonStyle;
 		private Vector2 _layerScroll;
 		private Vector2 _rendererScroll;
-		private Vector2 _mirrorSnapScroll;
 
 		/// ExpandHeight with the weight GUILayout.FlexibleSpace uses (10000 instead of 1), so an element can win
 		/// the free height against FlexibleSpaces and other ExpandHeight lists like FlexibleSpace itself does.
-		private static readonly GUILayoutOption FlexibleExpandHeight = CreateFlexibleExpandHeight();
+		internal static readonly GUILayoutOption FlexibleExpandHeight = CreateFlexibleExpandHeight();
 
 		private static GUILayoutOption CreateFlexibleExpandHeight()
 		{
@@ -1374,7 +1272,6 @@ namespace BlendShapeEditor
 		public int VertexCount;
 
 		/// Set by the window; the overlay carries it out on its next update.
-		public MeshToolRequest PendingMeshRequest;
 
 		public enum OpMode
 		{

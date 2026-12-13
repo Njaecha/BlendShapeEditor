@@ -3,81 +3,11 @@ using BSE = BlendShapeEditor.BlendShapeEditorPlugin;
 
 namespace BlendShapeEditor
 {
-	/// Viewport visualization of the mirror plane while it is being configured, plus a translate/rotate gizmo
-	/// on the plane's origin. The gizmo uses the plane's own axes, so its X axis is the plane normal.
-	public class MirrorPlaneGizmo
+	/// Viewport drawing of the mirror plane while it is being configured. The handle that moves it is a panel gizmo
+	/// (see MirrorPanel).
+	public class MirrorPlaneVisual
 	{
 		public MirrorPlane Plane { get; set; }
-		public GizmoMode Mode { get => _handle.Mode; set => _handle.Mode = value; }
-		public float SizeFactor { get => _handle.SizeFactor; set => _handle.SizeFactor = value; }
-		public GizmoEnums HoveredAxis => _handle.HoveredAxis;
-		public bool IsDragging => _handle.IsDragging;
-
-		public void UpdateHover(Vector2 mouseScreen, Camera cam)
-		{
-			if (Plane == null)
-			{
-				_handle.ClearHover();
-				return;
-			}
-			SyncHandle();
-			_handle.UpdateHover(mouseScreen, cam);
-		}
-
-		public void ClearHover()
-		{
-			_handle.ClearHover();
-		}
-
-		public bool BeginDrag(Vector2 mouseScreen, Transform anchor)
-		{
-			if (Plane == null)
-				return false;
-			SyncHandle();
-			if (!_handle.BeginDrag(mouseScreen))
-				return false;
-			_dragAnchor = anchor;
-			_dragStartOrigin = Plane.OriginWorld;
-			_dragStartRotation = Plane.RotationWorld;
-			return true;
-		}
-
-		/// Moves the plane by the drag so far; false when this frame produced no change.
-		public bool UpdateDrag(Vector2 mouseScreen, Camera cam)
-		{
-			if (Plane == null || !_handle.IsDragging)
-				return false;
-			SyncHandle();
-			if (!_handle.UpdateDrag(mouseScreen, cam, out GizmoDragDelta drag))
-				return false;
-			if (Mode == GizmoMode.Rotate)
-			{
-				// Rotating about one of the plane's own axes leaves that axis fixed, so the live axes the
-				// handle reads stay consistent through the drag.
-				Quaternion rotation = Quaternion.AngleAxis(drag.Angle, drag.RotationAxis) * _dragStartRotation;
-				return Plane.SetFromWorld(_dragAnchor, _dragStartOrigin, rotation);
-			}
-			return Plane.SetFromWorld(_dragAnchor, _dragStartOrigin + drag.Translation, _dragStartRotation);
-		}
-
-		public void EndDrag()
-		{
-			_handle.EndDrag();
-		}
-
-		public void RenderHandle(Camera cam)
-		{
-			if (Plane == null)
-				return;
-			SyncHandle();
-			_handle.Render(cam);
-		}
-
-		private void SyncHandle()
-		{
-			_handle.Pivot = Plane.OriginWorld;
-			_handle.Orientation = Plane.RotationWorld;
-		}
 
 		/// Draws the plane as a square centered on the mesh (the plane's origin can sit far from it, e.g. at
 		/// the root's feet). The fill is depth tested so the body visibly cuts through it; border, grid and
@@ -167,10 +97,6 @@ namespace BlendShapeEditor
 			return material;
 		}
 
-		private readonly GizmoHandle _handle = new GizmoHandle();
-		private Transform _dragAnchor;
-		private Vector3 _dragStartOrigin;
-		private Quaternion _dragStartRotation;
 		private Material _fillMaterial;
 		private Material _lineMaterial;
 

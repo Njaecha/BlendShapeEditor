@@ -40,6 +40,9 @@ namespace BlendShapeEditor
 		/// Index into Parts for every global vertex.
 		public int[] PartIndexOfVertex { get; private set; }
 
+		/// Faces in RestTriangles (all parts, each part's submeshes back to back). Global face = part.FaceOffset + local face.
+		public int FaceCount => RestTriangles == null ? 0 : RestTriangles.Length / 3;
+
 		public bool AllPartsLive
 		{
 			get
@@ -357,9 +360,30 @@ namespace BlendShapeEditor
 			Mask.Reset(0);
 		}
 
+		/// The face under `ray` as a global face index (see FaceCount), or -1.
+		public int RaycastFace(Ray ray, out Vector3 hitPoint, out Vector3 hitNormal)
+		{
+			int face = -1;
+			hitPoint = Vector3.zero;
+			hitNormal = Vector3.up;
+			if (!RaycastNearest(ray, out RaycastHit hit, out EditPart part))
+				return face;
+			hitPoint = hit.point;
+			hitNormal = hit.normal;
+			if (hit.triangleIndex >= 0 && hit.triangleIndex < part.FaceCount)
+				face = part.FaceOffset + hit.triangleIndex;
+			return face;
+		}
+
 		private bool RaycastNearest(Ray ray, out RaycastHit best)
 		{
+			return RaycastNearest(ray, out best, out _);
+		}
+
+		private bool RaycastNearest(Ray ray, out RaycastHit best, out EditPart bestPart)
+		{
 			best = default(RaycastHit);
+			bestPart = null;
 			var found = false;
 			foreach (EditPart part in _parts)
 			{
@@ -368,6 +392,7 @@ namespace BlendShapeEditor
 				if (found && hit.distance >= best.distance)
 					continue;
 				best = hit;
+				bestPart = part;
 				found = true;
 			}
 			return found;
@@ -455,7 +480,10 @@ namespace BlendShapeEditor
 						continue;
 					}
 					int offset = part.Offset;
-					foreach (int t in mesh.triangles)
+					part.FaceOffset = triangles.Count / 3;
+					int[] partTriangles = mesh.triangles;
+					part.FaceCount = partTriangles.Length / 3;
+					foreach (int t in partTriangles)
 						triangles.Add(t + offset);
 					Vector3[] verts = mesh.vertices;
 					if (verts == null || verts.Length != part.VertexCount)

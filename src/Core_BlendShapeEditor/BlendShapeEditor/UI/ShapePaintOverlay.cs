@@ -25,7 +25,6 @@ namespace BlendShapeEditor
 			foreach (ShapePaintOverlay overlay in _activeInstances)
 			{
 				overlay._wireColorsDirty = true;
-				overlay._maskFillColorsDirty = true;
 			}
 		}
 
@@ -93,11 +92,25 @@ namespace BlendShapeEditor
 			
 		}
 
+		#region For the built-in panels
+
+		internal EditSession Session => _session;
+		internal MirrorPlane MirrorPlaneState => _mirrorPlane;
+		internal Bounds MeshBoundsLocal => _meshBoundsLocal;
+		internal Transform ObjectRoot => _gizmoObjectRoot;
+
+		/// Symmetry targets follow the plane on the next update.
+		internal void MarkMirrorPlaneChanged() => _mirrorPlaneDirty = true;
+
+		#endregion
+
 		private void ProcessDeferredActions()
 		{
 			if (Window == null)
 				return;
-			UpdateMaskTools();
+			Window.Overlay = this;
+			UpdateMaskState();
+			UpdateExtensionPanel();
 			if (Window.DeferRefreshRenderers)
 			{
 				Window.DeferRefreshRenderers = false;
@@ -181,28 +194,6 @@ namespace BlendShapeEditor
 					StudioUndoBridge.PushDummy(this);
 				}
 			}
-			if (Window.DeferMirrorSnapAxis >= 0)
-			{
-				int snapAxis = Window.DeferMirrorSnapAxis;
-				Window.DeferMirrorSnapAxis = -1;
-				int snapIndex = Window.MirrorSnapTargetIndex;
-				if (_session.Space && snapIndex >= 0 && snapIndex < _mirrorSnapTargets.Count && _mirrorSnapTargets[snapIndex])
-				{
-					MirrorPlane.State before = _mirrorPlane.GetState();
-					_mirrorPlane.SnapToTransform(_session.Space, _mirrorSnapTargets[snapIndex], snapAxis);
-					CenterMirrorPlaneOrigin();
-					_mirrorPlaneDirty = true;
-					PushMirrorPlaneUndo(before);
-				}
-			}
-			if (Window.DeferMirrorReset)
-			{
-				Window.DeferMirrorReset = false;
-				MirrorPlane.State before = _mirrorPlane.GetState();
-				ResetMirrorPlane();
-				PushMirrorPlaneUndo(before);
-			}
-			UpdateMirrorPicking();
 			UpdateGizmoPress();
 
 			if (Window.DeferCheckNameAvailability && _session.HasTarget)
@@ -403,31 +394,22 @@ namespace BlendShapeEditor
 				return;
 			}
 			_gizmo.SetObjectRoot(objectRoot);
-			SetUpMirrorPlane(objectRoot);
-			if (_session.RestTriangles == null) return;
-			RebuildAdjacency();
-			Window.VertexCount = _session.VertexCount;
-			ActivateHighlight(_session.VertexCount);
-			RebuildWeldGroups();
+			_gizmoObjectRoot = objectRoot;
+			SetUpMirrorPlane();
+			if (_session.RestTriangles != null)
+			{
+				RebuildAdjacency();
+				Window.VertexCount = _session.VertexCount;
+				ActivateHighlight(_session.VertexCount);
+				RebuildWeldGroups();
+			}
+			NotifySessionStarted();
 		}
 
-		/// Snap targets for the mirror plane (object root, then every part's renderer), the mesh bounds used to
-		/// size the plane preview, and a default plane when the session's space changed since last time.
-		private void SetUpMirrorPlane(Transform objectRoot)
+		/// The mesh bounds used to size the plane preview and the Move2D cursor, and a default plane when the session's
+		/// space changed since last time.
+		private void SetUpMirrorPlane()
 		{
-			_mirrorSnapTargets.Clear();
-			_mirrorSnapTargets.Add(objectRoot);
-			var names = new List<string> { i18n.MirrorObjectRoot };
-			foreach (EditPart part in _session.Parts)
-			{
-				_mirrorSnapTargets.Add(part.Transform);
-				names.Add(part.Renderer ? part.Renderer.name : "?");
-			}
-			Window.MirrorSnapTargetNames = names.ToArray();
-			Window.MirrorSnapTargetIndex = 0;
-			Window.MirrorConfiguring = false;
-			Window.MaskConfiguring = false;
-
 			Vector3[] positions = _session.Positions;
 			_meshBoundsLocal = new Bounds();
 			if (positions != null && positions.Length > 0)
@@ -438,148 +420,10 @@ namespace BlendShapeEditor
 			}
 			if (_mirrorPlane.Anchor != _session.Space)
 				ResetMirrorPlane();
-			EndMirrorPlaneDrag();
-		}
-
-		/// Keeps the "center between two vertices" pick state in sync with the window: starts (prefilled from a
-		/// selection of exactly two vertices in gizmo mode), confirms and cancels it.
-		private void UpdateMirrorPicking()
-		{
-			if (!Window.MirrorConfiguring || !_session.HasTarget)
-			{
-				Window.MirrorPicking = false;
-				EndMirrorPlaneDrag();
-			}
-			if (_mirrorPlaneGizmo.IsDragging && !UnityEngine.Input.GetMouseButton(0))
-			{
-				if (_mirrorPlaneReleasePending)
-					EndMirrorPlaneDrag();
-				_mirrorPlaneReleasePending = true;
-			}
-			if (Window.MirrorPicking != _wasMirrorPicking)
-			{
-				_wasMirrorPicking = Window.MirrorPicking;
-				_mirrorPicks.Clear();
-				if (_mirrorPickPressed)
-				{
-					_mirrorPickPressed = false;
-					Input?.SetCameraEnabled(true);
-				}
-				if (Window.MirrorPicking && Window.OperationMode == ShapeEditorWindow.OpMode.Gizmo && _session.SelectedVertices.Count == 2)
-					_mirrorPicks.AddRange(_session.SelectedVertices);
-			}
-			if (Window.DeferMirrorPickConfirm)
-			{
-				Window.DeferMirrorPickConfirm = false;
-				if (TryGetMirrorPickPoints(out Vector3 a, out Vector3 b))
-				{
-					MirrorPlane.State before = _mirrorPlane.GetState();
-					_mirrorPlane.SetFromPoints(_session.Space, a, b, _session.Space.up);
-					_mirrorPlaneDirty = true;
-					PushMirrorPlaneUndo(before);
-				}
-				Window.MirrorPicking = false;
-				_wasMirrorPicking = false;
-				_mirrorPicks.Clear();
-			}
-			// Released over the UI, where OnGUI never sees the MouseUp. Update runs before OnGUI, so wait one
-			// frame: on the release frame itself the MouseUp is still to come.
-			if (_mirrorPickPressed && !UnityEngine.Input.GetMouseButton(0))
-			{
-				if (_mirrorPickReleasePending)
-				{
-					_mirrorPickPressed = false;
-					Input?.SetCameraEnabled(true);
-				}
-				_mirrorPickReleasePending = true;
-			}
-			Window.MirrorPickCount = _mirrorPicks.Count;
-			Window.MirrorPickValid = TryGetMirrorPickPoints(out _, out _);
-		}
-
-		/// World positions of the two picked vertices; false unless exactly two are picked and they are
-		/// further apart than the weld radius (welded copies of one vertex define no direction).
-		private bool TryGetMirrorPickPoints(out Vector3 aWorld, out Vector3 bWorld)
-		{
-			aWorld = bWorld = Vector3.zero;
-			Vector3[] positions = _session.Positions;
-			Transform space = _session.Space;
-			if (_mirrorPicks.Count != 2 || positions == null || !space)
-				return false;
-			int a = _mirrorPicks[0];
-			int b = _mirrorPicks[1];
-			if (a < 0 || b < 0 || a >= positions.Length || b >= positions.Length)
-				return false;
-			if (Vector3.Distance(positions[a], positions[b]) <= BSE.WeldRadius.Value)
-				return false;
-			aWorld = space.TransformPoint(positions[a]);
-			bWorld = space.TransformPoint(positions[b]);
-			return true;
-		}
-
-		/// Outside of picking, LMB drags the plane gizmo. While picking, clicks on a hovered vertex add it to the
-		/// pick (or remove it if already picked); a third pick replaces the oldest.
-		private void ProcessMirrorConfigEvent(Event e, Camera cam)
-		{
-			if (e.button != 0 || e.alt)
-				return;
-			if (!Window.MirrorPicking)
-			{
-				ProcessMirrorPlaneGizmoEvent(e, cam);
-				return;
-			}
-			if (e.type == EventType.MouseDown && _hoverVertexIndex >= 0 && !Input.IsCamControlNow)
-			{
-				_mirrorPickPressed = true;
-				_mirrorPickReleasePending = false;
-				Input?.SetCameraEnabled(false);
-				e.Use();
-			}
-			else if (e.type == EventType.MouseUp && _mirrorPickPressed)
-			{
-				_mirrorPickPressed = false;
-				Input?.SetCameraEnabled(true);
-				int vertex = _hoverVertexIndex;
-				if (vertex >= 0)
-				{
-					if (!_mirrorPicks.Remove(vertex))
-					{
-						_mirrorPicks.Add(vertex);
-						if (_mirrorPicks.Count > 2)
-							_mirrorPicks.RemoveAt(0);
-					}
-				}
-				e.Use();
-			}
-		}
-
-		private void ProcessMirrorPlaneGizmoEvent(Event e, Camera cam)
-		{
-			if (e.type == EventType.MouseDown && !Input.IsCamControlNow && _mirrorPlaneGizmo.HoveredAxis != GizmoEnums.None)
-			{
-				MirrorPlane.State before = _mirrorPlane.GetState();
-				if (!_mirrorPlaneGizmo.BeginDrag(GUIToScreenPos(e.mousePosition), _session.Space))
-					return;
-				_mirrorPlaneDragStart = before;
-				_mirrorPlaneReleasePending = false;
-				Input?.SetCameraEnabled(false);
-				e.Use();
-			}
-			else if (e.type == EventType.MouseDrag && _mirrorPlaneGizmo.IsDragging)
-			{
-				_mirrorPlaneGizmo.UpdateDrag(GUIToScreenPos(e.mousePosition), cam);
-				e.Use();
-			}
-			else if (e.type == EventType.MouseUp && _mirrorPlaneGizmo.IsDragging)
-			{
-				// Mirror targets are refreshed once at the end instead of on every drag frame
-				EndMirrorPlaneDrag();
-				e.Use();
-			}
 		}
 
 		/// Default mirror plane: the session space's own X axis through its origin.
-		private void ResetMirrorPlane()
+		internal void ResetMirrorPlane()
 		{
 			if (!_session.Space)
 				return;
@@ -590,7 +434,7 @@ namespace BlendShapeEditor
 
 		/// Moves the plane's origin (where its gizmo sits) to the mesh center projected onto the plane. The plane
 		/// itself is unchanged; this only keeps the gizmo on the mesh after snapping to e.g. a root at the feet.
-		private void CenterMirrorPlaneOrigin()
+		internal void CenterMirrorPlaneOrigin()
 		{
 			Transform space = _session.Space;
 			if (!space)
@@ -601,20 +445,8 @@ namespace BlendShapeEditor
 			_mirrorPlane.SetFromWorld(space, projected, _mirrorPlane.RotationWorld);
 		}
 
-		/// Ends a plane drag that can no longer finish normally (configuration closed, or the mouse released
-		/// over the UI where OnGUI never sees the MouseUp).
-		private void EndMirrorPlaneDrag()
-		{
-			if (!_mirrorPlaneGizmo.IsDragging)
-				return;
-			_mirrorPlaneGizmo.EndDrag();
-			_mirrorPlaneDirty = true;
-			Input?.SetCameraEnabled(true);
-			PushMirrorPlaneUndo(_mirrorPlaneDragStart);
-		}
-
 		/// Records the change from `before` to the current plane, if there was one.
-		private void PushMirrorPlaneUndo(MirrorPlane.State before)
+		internal void PushMirrorPlaneUndo(MirrorPlane.State before)
 		{
 			MirrorPlane.State after = _mirrorPlane.GetState();
 			if (_undoStack == null || before.SameAs(after))
@@ -789,13 +621,20 @@ namespace BlendShapeEditor
 
 		internal void DoExitEditMode()
 		{
+			// A topology change leaves and re-enters edit mode on behalf of the open panel, which stays open.
+			if (!_keepPanelOpen)
+			{
+				ClosePanel();
+				Window.ActivePanel = null;
+			}
+			if (_session.HasTarget)
+				NotifySessionEnded();
 			Renderer renderer = Window.SelectedRenderer;
 			if (_gizmo != null && _gizmo.IsDragging)
 				_gizmo.EndDrag();
 			_gizmoPressPending = false;
 			_gizmo?.SetObjectRoot(null);
-			Window.MirrorConfiguring = false;
-			_mirrorSnapTargets.Clear();
+			_gizmoObjectRoot = null;
 			DeactivateHighlight();
 			foreach (EditPart part in _session.Parts)
 			{
@@ -823,8 +662,6 @@ namespace BlendShapeEditor
 			DestroyWireParts();
 			StudioUndoBridge.ClearBSECommands();
 			_undoStack = null;
-			CancelMaskInteraction();
-			Window.MaskConfiguring = false;
 			_isBrushing = false;
 			/*
 			if (_animatorTurnedOff)
@@ -1198,6 +1035,11 @@ namespace BlendShapeEditor
 				return;
 			if (Window == null || !Window.IsEditMode)
 				return;
+			if (SessionMeshesChanged())
+			{
+				DoExitEditMode();
+				return;
+			}
 			if (_session.AllPartsLive)
 			{
 				_session.RefreshFromDisplayMeshes();
@@ -1231,14 +1073,18 @@ namespace BlendShapeEditor
 				bool prevSoftEnabled = _gizmo.SoftSelectionEnabled;
 				float prevSoftRadius = _gizmo.SoftSelectionRadius;
 				SoftSelectMode prevSoftMode = _gizmo.SoftMode;
+				FalloffMode prevSoftFalloff = _gizmo.SoftFalloff;
+				float prevSoftHardness = _gizmo.SoftHardness;
 				_gizmo.Mode = (GizmoMode)Window.GizmoModeIndex;
 				_gizmo.Space = (GizmoSpace)Window.GizmoSpaceIndex;
 				_gizmo.SoftSelectionEnabled = Window.GizmoSoftSelection;
 				_gizmo.SoftSelectionRadius = Window.GizmoSoftRadius;
 				_gizmo.SoftFalloff = Window.GizmoFalloff;
+				_gizmo.SoftHardness = Window.GizmoSoftHardness;
 				_gizmo.SoftMode = (SoftSelectMode)Window.SoftSelectModeIndex;
 				_gizmo.SizeFactor = Window.GizmoSizeFactor;
-				if (_gizmo.HasTarget && (prevSoftEnabled != _gizmo.SoftSelectionEnabled || !Mathf.Approximately(prevSoftRadius, _gizmo.SoftSelectionRadius) || prevSoftMode != _gizmo.SoftMode))
+				if (_gizmo.HasTarget && (prevSoftEnabled != _gizmo.SoftSelectionEnabled || !Mathf.Approximately(prevSoftRadius, _gizmo.SoftSelectionRadius) || prevSoftMode != _gizmo.SoftMode
+				                         || prevSoftFalloff != _gizmo.SoftFalloff || !Mathf.Approximately(prevSoftHardness, _gizmo.SoftHardness)))
 				{
 					_softWeightsDirtyTime = Time.unscaledTime;
 					_softWeightsDirty = true;
@@ -1259,7 +1105,7 @@ namespace BlendShapeEditor
 				// UpdateHover runs every frame for handle highlight rendering. A pending press keeps the handle
 				// it landed on, so a drag that starts a few pixels later still grabs that handle.
 				Transform targetTransform = _session.Space;
-				if (Window.GizmoHidden || Window.MaskConfiguring)
+				if (Window.GizmoHidden || PanelOpen)
 					_gizmo.ClearHover();
 				else if (!_gizmoPressPending)
 					_gizmo.UpdateHover(InputHelper.MousePosition, main, targetTransform);
@@ -1269,21 +1115,6 @@ namespace BlendShapeEditor
 					Window.DeferSkinningDiagnostic = false;
 					RunSkinningDiagnostic(targetTransform);
 				}
-			}
-			// The plane gizmo is hidden (and inert) while picking vertices for the plane
-			if (Window.MirrorConfiguring && !Window.MirrorPicking)
-			{
-				_mirrorPlaneGizmo.Plane = _mirrorPlane;
-				_mirrorPlaneGizmo.Mode = Window.MirrorGizmoModeIndex == 1 ? GizmoMode.Rotate : GizmoMode.Translate;
-				_mirrorPlaneGizmo.SizeFactor = Window.GizmoSizeFactor;
-				if (ShapeEditorWindow.IsMouseOverUI || Input.IsCamControlNow)
-					_mirrorPlaneGizmo.ClearHover();
-				else
-					_mirrorPlaneGizmo.UpdateHover(InputHelper.MousePosition, main);
-			}
-			else
-			{
-				_mirrorPlaneGizmo.ClearHover();
 			}
 			bool prevSymEnabled = _symmetryEnabled;
 			_symmetryEnabled = Window.MirrorEnabled;
@@ -1367,10 +1198,12 @@ namespace BlendShapeEditor
 				_hasHit = false;
 				_hasProjectedHit = false;
 				_hoverVertexIndex = -1;
+				_hoverFace = -1;
 				return;
 			}
 			Ray ray = main.ScreenPointToRay(InputHelper.MousePosition);
 			_hasHit = _session.Raycast(ray, out _lastHitPoint, out _lastHitNormal);
+			UpdatePanelHover(ray);
 			_hasProjectedHit = _hasHit || (Window.SelectedBrushTool == ShapeEditorWindow.BrushToolType.Move2D && _session.AnyVertexInProjectedRadius(ray));
 
 			
@@ -1737,7 +1570,7 @@ namespace BlendShapeEditor
 		{
 			if (_gizmo == null || (!_gizmoPressPending && !_gizmo.IsDragging))
 				return;
-			bool abort = Window.GizmoHidden || Window.MirrorConfiguring || Window.MaskConfiguring || Window.OperationMode != ShapeEditorWindow.OpMode.Gizmo;
+			bool abort = Window.GizmoHidden || PanelOpen || Window.OperationMode != ShapeEditorWindow.OpMode.Gizmo;
 			if (!abort && !UnityEngine.Input.GetMouseButton(0))
 			{
 				// OnGUI's MouseUp arrives after this frame's update; only give up if it hasn't by the next one
@@ -1757,7 +1590,11 @@ namespace BlendShapeEditor
 
 		private void ProcessGizmoEvent(Event e, Camera cam, DeformLayer activeLayer)
 		{
-			if (_gizmo == null || activeLayer == null || Input.IsCamControlNow)
+			if (_gizmo == null || activeLayer == null)
+				return;
+			if (!_gizmo.IsDragging && !_isBoxSelecting && ProcessGizmoLinkedKey(e, cam))
+				return;
+			if (Input.IsCamControlNow)
 				return;
 			Transform targetTransform = _session.Space;
 			Vector3[] cachedVertices = _session.Positions;
@@ -1773,12 +1610,15 @@ namespace BlendShapeEditor
 					else if (Window.GizmoSizeFactor + v > 0.15f) Window.GizmoSizeFactor = 0.15f;
 					else Window.GizmoSizeFactor += v;
 				}
+				else if (_gizmo.SoftSelectionEnabled && e.control)
+				{
+					float v = delta * 0.001f * BSE.GizmoSoftSelectionScrollMod.Value;
+					Window.GizmoSoftHardness = Mathf.Clamp01(Window.GizmoSoftHardness + v);
+				}
 				else if (_gizmo.SoftSelectionEnabled)
 				{
 					float v = delta * 0.001f * BSE.GizmoSoftSelectionScrollMod.Value;
-					if (Window.GizmoSoftRadius + v < 0.001f)  Window.GizmoSoftRadius = 0.001f;
-					else if (Window.GizmoSoftRadius + v > 0.5f) Window.GizmoSoftRadius = 0.5f;
-					Window.GizmoSoftRadius += v;
+					Window.GizmoSoftRadius = Mathf.Clamp(Window.GizmoSoftRadius + v, 0.001f, 0.5f);
 				}
 			}
 			
@@ -1802,12 +1642,13 @@ namespace BlendShapeEditor
 				}
 				_gizmoPressPending = false;
 				// Start from the press position so the handle doesn't jump by the threshold distance
-				if (!_gizmo.BeginDrag(GUIToScreenPos(_gizmoPressPos), cam, targetTransform, activeLayer, cachedVertices))
+				var layerTarget = new LayerDisplacementTarget(_session, activeLayer);
+				if (!_gizmo.BeginDrag(GUIToScreenPos(_gizmoPressPos), cam, targetTransform, layerTarget, cachedVertices))
 				{
 					Input?.SetCameraEnabled(true);
 					return;
 				}
-				_gizmoBeforeSnapshot = new Dictionary<int, Vector3>(_gizmo.DragStartDeltas);
+				_gizmoBeforeSnapshot = new Dictionary<int, Vector3>(layerTarget.StartDeltas);
 			}
 			if (e.type == EventType.MouseUp && e.button == 0 && _gizmoPressPending)
 			{
@@ -1824,7 +1665,7 @@ namespace BlendShapeEditor
 			}
 			if (e.type == EventType.MouseDrag && e.button == 0 && _gizmo.IsDragging)
 			{
-				_gizmo.UpdateDrag(GUIToScreenPos(e.mousePosition), cam, targetTransform, activeLayer, cachedVertices);
+				_gizmo.UpdateDrag(GUIToScreenPos(e.mousePosition), cam, targetTransform, cachedVertices);
 				e.Use();
 				return;
 			}
@@ -2025,9 +1866,15 @@ namespace BlendShapeEditor
 			bool hasWire = _wireVerts != null && _wireTris != null;
 			if (!hasWire && !_hasProjectedHit) return;
 			if (hasWire)
-			{
-				DrawMaskFill();
 				DrawWireframe();
+			if (PanelOpen)
+			{
+				// An open panel (Mask, mirror configuration, extensions) replaces the brush cursor, the vertex dots and
+				// the gizmo with its own drawing and its own gizmos.
+				_panelFillCalls = 0;
+				Invoke(_openPanel, p => p.OnRender(this));
+				RenderPanelGizmos(_openPanel);
+				return;
 			}
 			if (Window.ActiveDeformData == null || Window.ActiveDeformData.Layers.IsNullOrEmpty()) return;
 			_cursorMaterial.SetPass(0);
@@ -2035,14 +1882,7 @@ namespace BlendShapeEditor
 			GL.MultMatrix(Matrix4x4.identity);
 			if (hasWire)
 				DrawVertexDots(_camera);
-			bool configuringMirror = Window.MirrorConfiguring;
-			bool configuringMask = Window.MaskConfiguring && !configuringMirror;
-			if (configuringMask)
-			{
-				if (Window.MaskToolIndex == 0 && _hasHit)
-					DrawBrushCircle(_lastHitPoint, _lastHitNormal, Window.BrushRadius, BSE.MaskConfigColor.Value);
-			}
-			else if (Window.OperationMode == ShapeEditorWindow.OpMode.Brush && !configuringMirror)
+			if (Window.OperationMode == ShapeEditorWindow.OpMode.Brush)
 			{
 				if (Window.SelectedBrushTool == ShapeEditorWindow.BrushToolType.Move2D)
 				{
@@ -2062,42 +1902,11 @@ namespace BlendShapeEditor
 			if (_isBoxSelecting)
 				DrawBoxSelectRect();
 			GL.PopMatrix();
-			if (configuringMirror)
-			{
-				DrawMirrorPlane();
-				return;
-			}
-			if (configuringMask || Window.OperationMode != ShapeEditorWindow.OpMode.Gizmo || _gizmo == null || !_gizmo.HasTarget) return;
+			if (Window.OperationMode != ShapeEditorWindow.OpMode.Gizmo || _gizmo == null || !_gizmo.HasTarget) return;
 			Transform xform = _session.Space;
 			if (!Window.GizmoHidden)
 				_gizmo.Render(Camera.main, xform);
 			_gizmo.RenderSoftRadius(Camera.main, xform);
-		}
-
-		private void DrawMirrorPlane()
-		{
-			Transform space = _session.Space;
-			if (!space)
-				return;
-			Vector3 center = space.TransformPoint(_meshBoundsLocal.center);
-			float halfSize = space.TransformVector(_meshBoundsLocal.extents).magnitude;
-			// A complete pick previews the plane it would create instead of the current one
-			if (Window.MirrorPicking && TryGetMirrorPickPoints(out Vector3 a, out Vector3 b))
-			{
-				_mirrorPreviewPlane.SetFromPoints(space, a, b, space.up);
-				_mirrorPlaneGizmo.Plane = _mirrorPreviewPlane;
-				_mirrorPlaneGizmo.RenderSegment(a, b);
-			}
-			else
-			{
-				_mirrorPlaneGizmo.Plane = _mirrorPlane;
-			}
-			_mirrorPlaneGizmo.RenderPlane(center, halfSize);
-			if (!Window.MirrorPicking)
-			{
-				_mirrorPlaneGizmo.Plane = _mirrorPlane;
-				_mirrorPlaneGizmo.RenderHandle(_camera);
-			}
 		}
 
 		private void DrawBrushCircle(Vector3 center, Vector3 normal, float radius, Color? colorOverride = null)
@@ -2171,10 +1980,10 @@ namespace BlendShapeEditor
 			float half = DotPixelSize * pixelWorldSize * 0.5f;
 			Vector3 right = ct.right * half;
 			Vector3 up = ct.up * half;
-			bool configuringMirror = Window.MirrorConfiguring;
-			bool inGizmoMode = Window.OperationMode == ShapeEditorWindow.OpMode.Gizmo && !configuringMirror;
-			bool inBrushMode = Window.OperationMode == ShapeEditorWindow.OpMode.Brush && !configuringMirror;
-			List<int> mirrorPicks = configuringMirror && Window.MirrorPicking ? _mirrorPicks : null;
+			// with a panel open the dots show only what the panel asks for (its picks), not the brush or gizmo state
+			bool inGizmoMode = Window.OperationMode == ShapeEditorWindow.OpMode.Gizmo && !PanelOpen;
+			bool inBrushMode = Window.OperationMode == ShapeEditorWindow.OpMode.Brush && !PanelOpen;
+			ICollection<int> mirrorPicks = _panelDotHighlights;
 			HashSet<int> selectedVerts = inGizmoMode && _session.HasTarget ? _session.SelectedVertices : null;
 			bool useGizmoSoftGradient = inGizmoMode && _gizmo != null && _gizmo.SoftSelectionEnabled && _gizmo.HasTarget;
 			Dictionary<int, float> primarySoftWeights = useGizmoSoftGradient ? _gizmo.PrimarySoftWeights : null;
@@ -2631,6 +2440,7 @@ namespace BlendShapeEditor
 			{
 				var mesh = new Mesh();
 				mesh.MarkDynamic();
+				MeshHelper.FitIndexFormat(mesh, part.VertexCount);
 				_wireParts.Add(new WirePartMesh
 				{
 					Mesh = mesh,
@@ -2678,16 +2488,15 @@ namespace BlendShapeEditor
 			if (!main || Input == null)
 				return;
 			
-			DeformData activeDeformData = Window.ActiveDeformData;
-			if (activeDeformData == null)
+			DeformLayer activeLayer = Window.ActiveDeformData?.ActiveLayer;
+			// An open panel takes the viewport (its gizmos first); brush strokes and vertex-gizmo edits are suspended
+			if (PanelOpen)
+			{
+				if (!ProcessPanelGizmoEvent(_openPanel, e, main))
+					Invoke(_openPanel, p => p.OnViewportEvent(this, e, main));
+			}
+			else if (Window.ActiveDeformData == null)
 				return;
-			DeformLayer activeLayer = activeDeformData.ActiveLayer;
-
-			// While configuring the mirror plane, brush strokes and vertex-gizmo edits are suspended
-			if (Window.MirrorConfiguring)
-				ProcessMirrorConfigEvent(e, main);
-			else if (Window.MaskConfiguring)
-				ProcessMaskEvent(e, main);
 			else if (Window.OperationMode == ShapeEditorWindow.OpMode.Brush)
 				ProcessBrushEvent(e, main, activeLayer);
 			else
@@ -2763,10 +2572,9 @@ namespace BlendShapeEditor
 			{
 				if (wire.Mesh)
 					Destroy(wire.Mesh);
-				if (wire.FillMesh)
-					Destroy(wire.FillMesh);
 			}
 			_wireParts.Clear();
+			DestroyPanelFill();
 		}
 
 		/*
@@ -2869,15 +2677,7 @@ namespace BlendShapeEditor
 		/// Reused by the hover highlight, which reads a whole mesh every frame while it is shown.
 		private readonly List<Vector3> _highlightVertices = new List<Vector3>();
 		private readonly MirrorPlane _mirrorPlane = new MirrorPlane();
-		private readonly MirrorPlane _mirrorPreviewPlane = new MirrorPlane();
-		private readonly List<int> _mirrorPicks = new List<int>();
-		private bool _wasMirrorPicking;
-		private bool _mirrorPickPressed;
-		private bool _mirrorPickReleasePending;
-		private bool _mirrorPlaneReleasePending;
-		private MirrorPlane.State _mirrorPlaneDragStart;
-		private readonly MirrorPlaneGizmo _mirrorPlaneGizmo = new MirrorPlaneGizmo();
-		private readonly List<Transform> _mirrorSnapTargets = new List<Transform>();
+		private Transform _gizmoObjectRoot;
 		private bool _mirrorPlaneDirty;
 		private Bounds _meshBoundsLocal;
 		private Material _weightMaterial;
@@ -2901,12 +2701,6 @@ namespace BlendShapeEditor
 			public Vector3[] Verts;
 			public Color32[] Colors;
 			public int[] Indices;
-			/// Masked faces, drawn while configuring the mask.
-			public Mesh FillMesh;
-			public Color32[] FillColors;
-			public int[] FillIndices;
-			public int FillMaskVersion = -1;
-			public readonly List<int> FillScratch = new List<int>();
 		}
 
 		private struct WireEdge

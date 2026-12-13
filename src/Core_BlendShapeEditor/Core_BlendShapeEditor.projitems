@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Brush\BrushResult.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Brush\DeformSurface.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Brush\LayerDisplacementTarget.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Brush\IDeformTool.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Brush\Tools\BlobTool.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Brush\Tools\ClayStripsTool.cs" />
@@ -30,6 +31,15 @@
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\BlendShapeEditorSceneController.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Datamodels\DeformData.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Datamodels\DeformLayer.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Datamodels\DeformDataRemap.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Api\EditorExtensions.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Api\EditorPanel.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Api\FaceSelectionBrush.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Api\Gizmos.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Api\IEditContext.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Api\IVertexWeights.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Api\MeshSelection.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Api\VertexWeightBrush.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Enums\FalloffMode.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Enums\GizmoEnums.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Enums\SelectionToolMode.cs" />
@@ -57,7 +67,6 @@
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\ShapePaintOverlay.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\StudioUI.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\GizmoHandle.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\MirrorPlaneGizmo.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\TransformGizmo.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\DeltaUndoEntry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\IUndoEntry.cs" />
@@ -70,9 +79,13 @@
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\UndoContext.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\UndoStack.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\SelectionUndoEntry.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\MaskUndoEntry.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Enums\MeshToolRequest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Undo\VertexWeightsUndoEntry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\ShapePaintOverlay.Mask.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\ShapePaintOverlay.Extensions.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\ShapePaintOverlay.Gizmos.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\Panels\MaskPanel.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\Panels\MirrorPanel.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\UI\MirrorPlaneVisual.cs" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)BlendShapeEditor\i18n\English.json" />

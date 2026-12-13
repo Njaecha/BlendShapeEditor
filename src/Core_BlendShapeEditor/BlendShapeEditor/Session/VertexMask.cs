@@ -1,10 +1,11 @@
 using System;
+using BlendShapeEditor.Api;
 
 namespace BlendShapeEditor
 {
 	/// Per-vertex mask weight in [0, 1]. A masked vertex is frozen: tools scale whatever they would do to it by
 	/// `Freedom` (1 - weight), so 1 leaves it in place and anything in between moves it partially.
-	public sealed class VertexMask
+	public sealed class VertexMask : IVertexWeights
 	{
 		/// Changes whenever any weight does, so views can tell when they need to redraw.
 		public int Version { get; private set; }
