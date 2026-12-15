@@ -7,6 +7,16 @@ namespace BlendShapeEditor
 {
 	public static class MeshHelper
 	{
+		/// Unit normal of the triangle (a, b, c) by its winding, zero only for a degenerate one. Vector3.normalized
+		/// can't be used on the cross product: it returns zero below a length of 1e-5, and the cross product's length
+		/// is twice the triangle's area, so the small triangles of dense areas (fingers, face details) lose their normal.
+		public static Vector3 FaceNormal(Vector3 a, Vector3 b, Vector3 c)
+		{
+			Vector3 n = Vector3.Cross(b - a, c - a);
+			float length = n.magnitude;
+			return length > 0f ? n / length : Vector3.zero;
+		}
+
 		/// Makes non-readable meshes readable until disposed. Null in KK, where every mesh is readable.
 		public static IDisposable ForceReadable()
 		{

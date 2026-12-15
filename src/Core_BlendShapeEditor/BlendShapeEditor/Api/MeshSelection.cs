@@ -186,8 +186,7 @@ namespace BlendShapeEditor.Api
 		private static Vector3 FaceNormal(int[] triangles, Vector3[] positions, int face)
 		{
 			int b = face * 3;
-			Vector3 a = positions[triangles[b]];
-			return Vector3.Cross(positions[triangles[b + 1]] - a, positions[triangles[b + 2]] - a).normalized;
+			return MeshHelper.FaceNormal(positions[triangles[b]], positions[triangles[b + 1]], positions[triangles[b + 2]]);
 		}
 
 		#region Topology

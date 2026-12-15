@@ -441,8 +441,11 @@ namespace BlendShapeEditor
 			Vector3 a = spaceToWorld.MultiplyPoint3x4(_positions[RestTriangles[i]]);
 			Vector3 b = spaceToWorld.MultiplyPoint3x4(_positions[RestTriangles[i + 1]]);
 			Vector3 c = spaceToWorld.MultiplyPoint3x4(_positions[RestTriangles[i + 2]]);
-			Vector3 n = Vector3.Cross(b - a, c - a).normalized;
-			normal = mirrored ? -n : n;
+			Vector3 n = MeshHelper.FaceNormal(a, b, c);
+			if (n == Vector3.zero) // degenerate triangle: face the camera rather than fall back to world up
+				normal = -ray.direction.normalized;
+			else
+				normal = mirrored ? -n : n;
 			return true;
 		}
 
