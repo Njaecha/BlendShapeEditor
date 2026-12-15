@@ -22,12 +22,11 @@ namespace BlendShapeEditor
 		public override bool FillsHeight => true;
 
 		public override string ToggleLabel(IEditContext context) => IsOpen ? i18n.MirrorConfigureClose : i18n.MirrorConfigure;
-
-		/// Hidden (null reason) while symmetry is off: it only configures symmetry.
+		
 		public override bool IsAvailable(IEditContext context, out string reason)
 		{
 			reason = null;
-			return _overlay.Window != null && _overlay.Window.MirrorEnabled;
+			return _overlay.Window != null;
 		}
 
 		public override void OnSessionStarted(IEditContext context)
