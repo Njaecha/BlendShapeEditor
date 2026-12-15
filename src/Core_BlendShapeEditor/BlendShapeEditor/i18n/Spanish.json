@@ -51,7 +51,7 @@
   "MaskClearTooltip": "Quita toda la máscara",
 
   "SelectLinkedFmt": "Seleccionar enlazado [{0}]",
-  "SelectLinkedTooltip": "Añade todo lo conectado a la selección actual, hasta los bordes elegidos. Sobre el modelo, la tecla selecciona lo conectado a la cara bajo el cursor; mantén Ctrl para deseleccionarlo.",
+  "SelectLinkedTooltip": "Añade todo lo conectado a la selección actual, hasta los bordes elegidos. Sobre el modelo, la tecla selecciona lo conectado a la cara bajo el cursor (mantén Ctrl para deseleccionarlo); fuera del modelo funciona como este botón.",
   "LinkDelimitSeam": "Costuras",
   "LinkDelimitSeamTooltip": "Se detiene en las costuras UV y los bordes duros",
   "LinkDelimitRenderer": "Renderers",

@@ -106,6 +106,8 @@ namespace BlendShapeEditor.Api
 							ApplyWithTwins(context, vertex, 1f, deselect);
 					});
 				}
+				else if (face < 0 && !deselect && !IsBusy)
+					SelectLinked(context);
 				e.Use();
 				return;
 			}

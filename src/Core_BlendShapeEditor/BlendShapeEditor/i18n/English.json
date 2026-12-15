@@ -51,7 +51,7 @@
   "MaskClearTooltip": "Remove the whole mask",
 
   "SelectLinkedFmt": "Select linked [{0}]",
-  "SelectLinkedTooltip": "Add everything connected to the current selection, up to the chosen borders. Over the model the key selects what is connected to the face under the cursor; hold Ctrl to deselect it.",
+  "SelectLinkedTooltip": "Add everything connected to the current selection, up to the chosen borders. Over the model the key selects what is connected to the face under the cursor (hold Ctrl to deselect it); off the model it works like this button.",
   "LinkDelimitSeam": "Seams",
   "LinkDelimitSeamTooltip": "Stop at UV seams and hard edges",
   "LinkDelimitRenderer": "Renderers",

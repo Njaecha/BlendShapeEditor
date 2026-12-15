@@ -35,7 +35,11 @@ namespace BlendShapeEditor
 			e.Use();
 			int face = _session.RaycastFace(cam.ScreenPointToRay(InputHelper.MousePosition), out _, out _);
 			if (face < 0)
+			{
+				if (!deselect)
+					SelectLinkedFromSelection();
 				return true;
+			}
 			var linked = new HashSet<int>();
 			MeshSelection.LinkedVerticesOfFaces(this, new[] { face }, linked);
 			RecordSelectionEdit(() =>

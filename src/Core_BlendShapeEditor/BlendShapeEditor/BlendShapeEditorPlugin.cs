@@ -248,7 +248,7 @@ namespace BlendShapeEditor
 
             KeySelectLinked = Config.Bind("Shortcuts - General", "Select Linked",
                 new KeyboardShortcut(KeyCode.L),
-                "Select everything connected to the face under the cursor (hold Ctrl to deselect). Works in gizmo mode, the mask and selection panels.");
+                "Select everything connected to the face under the cursor (hold Ctrl to deselect), or to the selection when the cursor is off the model. Works in gizmo mode, the mask and selection panels.");
 
             KeyCycleFalloff = Config.Bind("Shortcuts - General", "Cycle Falloff",
                 new KeyboardShortcut(KeyCode.S, KeyCode.LeftShift),

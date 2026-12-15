@@ -7,7 +7,7 @@ namespace BlendShapeEditor.Api
 {
 	/// A face selection for extension panels. Paint mode drags a brush over the faces under it (scroll for the radius),
 	/// Point mode clicks faces or Alt+drags a box. In both, Ctrl removes and the select-linked key adds (with Ctrl:
-	/// removes) everything connected to the face under the cursor. The selection is all or nothing per face; with symmetry
+	/// removes) everything connected to the face under the cursor, or off the mesh grows the selection like SelectLinked. The selection is all or nothing per face; with symmetry
 	/// on, the mirrored faces follow. Every stroke, click, box or key press is one undo step. Forward the panel's calls to
 	/// the matching methods.
 	public sealed class FaceSelectionBrush
@@ -160,6 +160,8 @@ namespace BlendShapeEditor.Api
 					MeshSelection.LinkedFaces(context, MeshSelection.WithMirror(context, face), linked);
 					Record(context, () => Apply(new List<int>(linked), deselect));
 				}
+				else if (face < 0 && !deselect && !IsBusy && Faces.Count > 0)
+					SelectLinked(context);
 				e.Use();
 				return;
 			}
