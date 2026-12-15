@@ -98,6 +98,28 @@ namespace BlendShapeEditor.Api
 			Set(context, linked);
 		}
 
+		/// Adds the mirror face of every selected face, across the context's mirror plane whether symmetry is on or not.
+		/// Returns how many selected faces found no face within the mirror tolerance (-1: no mirror plane).
+		public int MirrorSelection(IEditContext context)
+		{
+			Transform space = context.Space;
+			if (context.Mirror == null || !space)
+				return -1;
+			var mirrored = new HashSet<int>(Faces);
+			var unmatched = 0;
+			foreach (int face in Faces)
+			{
+				Vector3 world = space.TransformPoint(context.FaceCenter(face));
+				int partner = context.NearestFace(space.InverseTransformPoint(context.Mirror.ReflectPoint(world)), context.MirrorMatchTolerance);
+				if (partner >= 0)
+					mirrored.Add(partner);
+				else
+					unmatched++;
+			}
+			Set(context, mirrored);
+			return unmatched;
+		}
+
 		/// Replaces the selection without an undo step, e.g. when the session's faces change (null: empty).
 		public void Reset(IEnumerable<int> faces = null)
 		{
