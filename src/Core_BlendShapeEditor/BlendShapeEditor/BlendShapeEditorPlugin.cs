@@ -27,7 +27,7 @@ namespace BlendShapeEditor
     {
         public const string GUID = "org.njaecha.plugins.blendshapeeditor";
         public const string PluginName = "BlendShapeEditor";
-        public const string Version = "0.6.0";
+        public const string Version = "0.7.0-b";
 
         internal new static ManualLogSource Logger;
         public static BlendShapeEditorPlugin Instance;
