@@ -117,7 +117,9 @@
   "WeldToggleButtonOffFmt": "☐ Weld",
   "WeldToggleTooltip": "Weld nearby vertices together so they act as a single vertex for selection and movement. Prevents seams from ripping open when editing. Weld radius can be adjusted in the plugin settings.",
 
-  "Mirror": "Symmetry",
+  "MirrorToggleOn": "☑ Symmetry",
+  "MirrorToggleOff": "☐ Symmetry",
+  "MirrorToggleTooltip": "Mirror brush strokes and gizmo edits across the mirror plane. Place the plane with Configure Mirror.",
   "MirrorConfigure": "Configure Mirror",
   "MirrorConfigureTooltip": "Show the mirror plane and the controls to place it. Editing is paused while configuring.",
   "MirrorPlaneHeader": "Mirror Plane",

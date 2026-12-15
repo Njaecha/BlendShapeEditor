@@ -159,7 +159,9 @@ namespace BlendShapeEditor
         public static string WeldToggleTooltip;
 
         // Symmetry
-        public static string Mirror;
+        public static string MirrorToggleOn;
+        public static string MirrorToggleOff;
+        public static string MirrorToggleTooltip;
         public static string MirrorConfigure;
         public static string MirrorConfigureTooltip;
         public static string MirrorPlaneHeader;

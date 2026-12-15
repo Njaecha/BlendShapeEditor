@@ -117,7 +117,9 @@
   "WeldToggleButtonOffFmt": "☐ Soldar",
   "WeldToggleTooltip": "Suelda los vértices cercanos para que actúen como un solo vértice al seleccionar y mover. Evita que las costuras se abran al editar. El radio de soldadura se puede ajustar en la configuración del plugin.",
 
-  "Mirror": "Simetría",
+  "MirrorToggleOn": "☑ Simetría",
+  "MirrorToggleOff": "☐ Simetría",
+  "MirrorToggleTooltip": "Refleja los trazos del pincel y las ediciones del gizmo a través del plano de simetría. Coloca el plano con Configurar Simetría.",
   "MirrorConfigure": "Configurar Simetría",
   "MirrorConfigureTooltip": "Muestra el plano de simetría y los controles para colocarlo. La edición se pausa mientras se configura.",
   "MirrorPlaneHeader": "Plano de Simetría",

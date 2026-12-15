@@ -694,12 +694,15 @@ namespace BlendShapeEditor
 
 		private void DrawMirrorControls()
 		{
-			if (Hotkey(BSE.KeyMirror)) MirrorEnabled = !MirrorEnabled;
+			Color guic = GUI.color;
 			GUILayout.BeginHorizontal();
-			MirrorEnabled = GUILayout.Toggle(MirrorEnabled, i18n.Mirror);
-			GUILayout.Label($"[{BSE.KeyMirror.S()}]", _labelTextRightStyle);
+			if (MirrorEnabled) GUI.color = BSE.MirrorConfigColor.Value;
+			string mirrorButtonLabel = MirrorEnabled ? i18n.MirrorToggleOn : i18n.MirrorToggleOff;
+			if (Hotkey(BSE.KeyMirror) || GUILayout.Button(new GUIContent(mirrorButtonLabel, i18n.MirrorToggleTooltip), GUILayout.ExpandWidth(true)))
+				MirrorEnabled = !MirrorEnabled;
+			GUI.color = guic;
+			GUILayout.Label($"[{BSE.KeyMirror.S()}]", _labelTextRightStyle, GUILayout.ExpandWidth(false));
 			GUILayout.EndHorizontal();
-			// the plane configuration only shows while symmetry is on (its panel hides itself otherwise)
 			DrawPanelToggle(Overlay?.MirrorTool);
 		}
 
