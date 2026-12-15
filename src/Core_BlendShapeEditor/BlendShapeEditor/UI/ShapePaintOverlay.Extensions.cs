@@ -45,10 +45,26 @@ namespace BlendShapeEditor
 				}
 			}
 			Window.ActivePanel = _openPanel;
+			_panelTakesViewport = _openPanel != null && TakesViewport(_openPanel);
 			if (_openPanel == null)
 				return;
-			UpdatePanelGizmos(_openPanel);
+			if (_panelTakesViewport)
+				UpdatePanelGizmos(_openPanel);
 			Invoke(_openPanel, p => p.OnUpdate(this));
+		}
+
+		/// The panel's TakesViewport; an extension that throws there is treated as taking it, the default.
+		internal bool TakesViewport(EditorPanel panel)
+		{
+			try
+			{
+				return panel.TakesViewport;
+			}
+			catch (Exception ex)
+			{
+				BSE.Logger.LogError($"Panel '{panel.Label}' failed: {ex}");
+				return true;
+			}
 		}
 
 		private bool Available(EditorPanel panel)
@@ -73,6 +89,7 @@ namespace BlendShapeEditor
 			Invoke(panel, p => p.OnClosed(this));
 			panel.IsOpen = false;
 			_openPanel = null;
+			_panelTakesViewport = false;
 			_hoverFace = -1;
 			Input?.SetCameraEnabled(true);
 		}
@@ -123,9 +140,15 @@ namespace BlendShapeEditor
 
 		private bool PanelOpen => _openPanel != null;
 
+		/// The open panel owns the viewport (see EditorPanel.TakesViewport); read once per frame when panels update.
+		private bool PanelTakesViewport => _openPanel != null && _panelTakesViewport;
+
+		/// For the window: the open panel owns the viewport, so the brush and gizmo controls are paused.
+		internal EditorPanel ViewportPanel => PanelTakesViewport ? _openPanel : null;
+
 		private void UpdatePanelHover(Ray ray)
 		{
-			_hoverFace = PanelOpen ? _session.RaycastFace(ray, out _hoverPoint, out _hoverNormal) : -1;
+			_hoverFace = PanelTakesViewport ? _session.RaycastFace(ray, out _hoverPoint, out _hoverNormal) : -1;
 		}
 
 		/// A part's mesh replaced by someone else while it is being edited (a card reload, another plugin's mesh swap)
@@ -594,6 +617,7 @@ namespace BlendShapeEditor
 		#endregion
 
 		private EditorPanel _openPanel;
+		private bool _panelTakesViewport;
 		private EditorPanel _invokingPanel;
 		private MaskPanel _maskPanel;
 		private MirrorPanel _mirrorPanelTool;

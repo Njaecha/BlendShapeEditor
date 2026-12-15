@@ -2,10 +2,11 @@ using UnityEngine;
 
 namespace BlendShapeEditor.Api
 {
-	/// A tool added to edit mode. Its toggle sits below the Mask toggle; while it is open its panel takes the place of
-	/// the layer list, it gets the viewport's mouse events instead of the brushes and the gizmo, can draw into the
-	/// viewport, and the window's tool hotkeys are off. Register it with <see cref="EditorExtensions.Register"/>.
-	/// Mask and the mirror configuration are panels too. Override what you need; everything has a do-nothing default.
+	/// A tool added to edit mode. Its toggle sits in the tools window below the Mask toggle, and while it is open its
+	/// panel is drawn there. One panel is open at a time. A panel that takes the viewport (see <see cref="TakesViewport"/>)
+	/// gets the viewport's mouse events instead of the brushes and the gizmo, decides what the vertex dots show, and
+	/// pauses sculpting in the main window. Register it with <see cref="EditorExtensions.Register"/>. Mask and the
+	/// mirror configuration are panels too. Override what you need; everything has a do-nothing default.
 	public abstract class EditorPanel
 	{
 		/// Name of the tool, used for the toggle and the panel header unless they are overridden.
@@ -22,9 +23,15 @@ namespace BlendShapeEditor.Api
 		/// Text of the panel header.
 		public virtual string Header => Label;
 
-		/// Whether the panel takes the window's free height (e.g. for a list that should stretch); otherwise it sits
-		/// above a flexible space.
+		/// Whether the panel takes the tools window's free height (e.g. for a list that should stretch); otherwise it
+		/// sits above a flexible space.
 		public virtual bool FillsHeight => false;
+
+		/// While open, the panel owns the viewport: it gets the mouse events and its gizmos work, the brush cursor,
+		/// the gizmo and the brush/gizmo colouring of the vertex dots give way to its own drawing, and the brush and
+		/// gizmo controls (with their hotkeys) are paused. A panel that only has settings and buttons returns false;
+		/// it then gets no viewport events, and sculpting goes on while it is open.
+		public virtual bool TakesViewport => true;
 
 		/// True between OnOpened and OnClosed.
 		public bool IsOpen { get; internal set; }
@@ -52,14 +59,15 @@ namespace BlendShapeEditor.Api
 		/// Every frame while open, before the viewport events. The place for work that changes the session.
 		public virtual void OnUpdate(IEditContext context) { }
 
-		/// IMGUI, inside the editor window, in place of the layer list.
+		/// IMGUI, inside the tools window.
 		public virtual void DrawPanel(IEditContext context) { }
 
-		/// Mouse and keyboard events over the viewport (not over the window), after the panel's gizmos had theirs.
-		/// Use the event to keep it from the camera.
+		/// Mouse and keyboard events over the viewport (not over the windows), after the panel's gizmos had theirs.
+		/// Use the event to keep it from the camera. Only for a panel that takes the viewport.
 		public virtual void OnViewportEvent(IEditContext context, Event e, Camera camera) { }
 
-		/// GL drawing in world space, after the wireframe and before the panel's gizmos.
+		/// GL drawing in world space: after the wireframe and before the panel's gizmos for a panel that takes the
+		/// viewport, on top of the brush cursor and the gizmo for one that doesn't.
 		public virtual void OnRender(IEditContext context) { }
 	}
 }

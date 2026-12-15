@@ -16,6 +16,7 @@ namespace BlendShapeEditor
         // Window chrome
         public static string WindowTitleFmt;
         public static string HelpWindowTitle;
+        public static string ToolsWindowTitle;
         public static string MaterialEditorFilter;
         public static string MaterialEditorFilterTooltip;
         public static string SelectObject;
@@ -33,6 +34,7 @@ namespace BlendShapeEditor
         public static string EnterEditMode;
         public static string ExitEditMode;
         public static string NoLayerWarning;
+        public static string SculptingPausedFmt;
         public static string ExpandExistingShapeList;
         public static string CollapseExistingShapeList;
         public static string EditExistingShapeTooltip;

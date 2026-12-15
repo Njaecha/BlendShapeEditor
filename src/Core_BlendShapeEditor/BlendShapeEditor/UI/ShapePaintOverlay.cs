@@ -1110,7 +1110,7 @@ namespace BlendShapeEditor
 				// UpdateHover runs every frame for handle highlight rendering. A pending press keeps the handle
 				// it landed on, so a drag that starts a few pixels later still grabs that handle.
 				Transform targetTransform = _session.Space;
-				if (Window.GizmoHidden || PanelOpen)
+				if (Window.GizmoHidden || PanelTakesViewport)
 					_gizmo.ClearHover();
 				else if (!_gizmoPressPending)
 					_gizmo.UpdateHover(InputHelper.MousePosition, main, targetTransform);
@@ -1619,7 +1619,7 @@ namespace BlendShapeEditor
 		{
 			if (_gizmo == null || (!_gizmoPressPending && !_gizmo.IsDragging))
 				return;
-			bool abort = Window.GizmoHidden || PanelOpen || Window.OperationMode != ShapeEditorWindow.OpMode.Gizmo;
+			bool abort = Window.GizmoHidden || PanelTakesViewport || Window.OperationMode != ShapeEditorWindow.OpMode.Gizmo;
 			if (!abort && !UnityEngine.Input.GetMouseButton(0))
 			{
 				// OnGUI's MouseUp arrives after this frame's update; only give up if it hasn't by the next one
@@ -1916,15 +1916,24 @@ namespace BlendShapeEditor
 			if (!hasWire && !_hasProjectedHit) return;
 			if (hasWire)
 				DrawWireframe();
-			if (PanelOpen)
+			_panelFillCalls = 0;
+			if (PanelTakesViewport)
 			{
-				// An open panel (Mask, mirror configuration, extensions) replaces the brush cursor, the vertex dots and
-				// the gizmo with its own drawing and its own gizmos.
-				_panelFillCalls = 0;
+				// A panel that takes the viewport (Mask, mirror configuration, most extensions) replaces the brush
+				// cursor, the vertex dots and the gizmo with its own drawing and its own gizmos.
 				Invoke(_openPanel, p => p.OnRender(this));
 				RenderPanelGizmos(_openPanel);
 				return;
 			}
+			RenderSculptingOverlay(hasWire);
+			// one that doesn't draws on top of the sculpting overlay
+			if (PanelOpen)
+				Invoke(_openPanel, p => p.OnRender(this));
+		}
+
+		/// The brush cursor, the vertex dots, the box selection and the gizmo.
+		private void RenderSculptingOverlay(bool hasWire)
+		{
 			if (Window.ActiveDeformData == null || Window.ActiveDeformData.Layers.IsNullOrEmpty()) return;
 			_cursorMaterial.SetPass(0);
 			GL.PushMatrix();
@@ -2029,9 +2038,9 @@ namespace BlendShapeEditor
 			float half = DotPixelSize * pixelWorldSize * 0.5f;
 			Vector3 right = ct.right * half;
 			Vector3 up = ct.up * half;
-			// with a panel open the dots show only what the panel asks for (its picks), not the brush or gizmo state
-			bool inGizmoMode = Window.OperationMode == ShapeEditorWindow.OpMode.Gizmo && !PanelOpen;
-			bool inBrushMode = Window.OperationMode == ShapeEditorWindow.OpMode.Brush && !PanelOpen;
+			// with a panel on the viewport the dots show only what the panel asks for (its picks), not the brush or gizmo state
+			bool inGizmoMode = Window.OperationMode == ShapeEditorWindow.OpMode.Gizmo && !PanelTakesViewport;
+			bool inBrushMode = Window.OperationMode == ShapeEditorWindow.OpMode.Brush && !PanelTakesViewport;
 			ICollection<int> mirrorPicks = _panelDotHighlights;
 			HashSet<int> selectedVerts = inGizmoMode && _session.HasTarget ? _session.SelectedVertices : null;
 			bool useGizmoSoftGradient = inGizmoMode && _gizmo != null && _gizmo.SoftSelectionEnabled && _gizmo.HasTarget;
@@ -2596,8 +2605,8 @@ namespace BlendShapeEditor
 				return;
 			
 			DeformLayer activeLayer = Window.ActiveDeformData?.ActiveLayer;
-			// An open panel takes the viewport (its gizmos first); brush strokes and vertex-gizmo edits are suspended
-			if (PanelOpen)
+			// A panel that takes the viewport gets its events (its gizmos first); brush strokes and vertex-gizmo edits are suspended
+			if (PanelTakesViewport)
 			{
 				if (!ProcessPanelGizmoEvent(_openPanel, e, main))
 					Invoke(_openPanel, p => p.OnViewportEvent(this, e, main));

@@ -78,7 +78,21 @@ namespace BlendShapeEditor
 				return;
 			
 			EnsureWindowStyle();
+			_hotkeysSuspended = false; // in case a paused section threw before it could clear it
 			_windowRect = GUILayout.Window(_windowId, _windowRect, DrawWindow, string.Format(i18n.WindowTitleFmt, BSE.Version), _windowStyle, GUILayout.MinWidth(400f));
+
+			// Weld, mirror, mask and the extension panels work on the mesh, not on a layer, so they have their own
+			// window that is there for the whole edit session.
+			bool showTools = IsEditMode;
+			if (showTools)
+			{
+				if (!_toolsWindowPlaced)
+				{
+					_toolsWindowRect = SpawnBeside(_windowRect, ToolsWindowWidth, ToolsWindowHeight);
+					_toolsWindowPlaced = true;
+				}
+				_toolsWindowRect = GUILayout.Window(_windowId + 2, _toolsWindowRect, DrawToolsWindow, i18n.ToolsWindowTitle, _windowStyle, GUILayout.MinWidth(ToolsWindowWidth));
+			}
 
 			if (_showHelp)
 			{
@@ -87,7 +101,8 @@ namespace BlendShapeEditor
 			}
 
 			Vector2 screenMouse = new Vector2(Input.mousePosition.x, (float)Screen.height - Input.mousePosition.y);
-			IsMouseOverUI = _windowRect.Contains(screenMouse) || (_showHelp && _helpWindowRect.Contains(screenMouse)) || GUIUtility.hotControl != 0;
+			IsMouseOverUI = _windowRect.Contains(screenMouse) || (showTools && _toolsWindowRect.Contains(screenMouse))
+				|| (_showHelp && _helpWindowRect.Contains(screenMouse)) || GUIUtility.hotControl != 0;
 			if (_showHelp)
 				IMGUIUtils.EatInputInRect(_helpWindowRect);
 		}
@@ -200,18 +215,20 @@ namespace BlendShapeEditor
 				GUI.color = Color.yellow;
 				GUILayout.Label(i18n.NoLayerWarning);
 				GUI.color = guic;
-				// Mask and the mirror configuration go with the sculpting controls; extension tools work on the mesh,
-				// not on layers, so they are there without any.
-				if (ActivePanel != null && IsBuiltIn(ActivePanel))
-					ActivePanel = null;
-				DrawExtensionToggles();
-				if (_layoutPanel != null)
-					DrawExtensionPanel();
-				else
-					DrawLayerPanel(activeDeformData);
+				DrawLayerPanel(activeDeformData);
 				GUILayout.FlexibleSpace();
-				DrawPreviewSlider();
 				return;
+			}
+
+			// A panel on the viewport pauses sculpting: the controls stay visible but disabled, and so do their hotkeys.
+			bool wasEnabled = GUI.enabled;
+			if (_layoutViewportPanel != null)
+			{
+				GUI.color = _layoutViewportPanel.Tint;
+				GUILayout.Label(string.Format(i18n.SculptingPausedFmt, _layoutViewportPanel.Label), "Box");
+				GUI.color = guic;
+				GUI.enabled = false;
+				_hotkeysSuspended = true;
 			}
 
 			GUILayout.BeginHorizontal();
@@ -238,22 +255,54 @@ namespace BlendShapeEditor
 				DrawBrushControls();
 			else
 				DrawGizmoControls();
+			GUI.enabled = wasEnabled;
+			_hotkeysSuspended = false;
 
+			DrawLayerPanel(activeDeformData);
+			GUILayout.Space(5f);
+			GUILayout.FlexibleSpace();
+			DrawPreviewSlider();
+			DrawBakeControls();
+		}
+
+		/// The tools window: weld, mirror, mask and the extension panels, and the open panel. Edit mode only, with or
+		/// without a layer.
+		private void DrawToolsWindow(int id)
+		{
+			// its own snapshot: this window's passes have to agree with its own Layout pass (see CaptureLayoutState)
+			if (Event.current.type == EventType.Layout)
+				_toolsLayoutPanel = ActivePanel;
+
+			GUILayout.BeginVertical();
 			DrawWeldControls();
 			DrawMirrorControls();
 			DrawPanelToggle(Overlay?.MaskTool);
 			DrawExtensionToggles();
-			if (_layoutPanel != null)
-				DrawExtensionPanel();
-			else
-				DrawLayerPanel(activeDeformData);
-			GUILayout.Space(5f);
+			if (_toolsLayoutPanel != null)
+			{
+				GUILayout.Space(5f);
+				DrawOpenPanel(_toolsLayoutPanel);
+			}
 			// A panel that fills the height (e.g. the mirror configuration's list) stretches with FlexibleSpace weight
 			// itself (see FlexibleExpandHeight), so it takes exactly the space this FlexibleSpace would take otherwise.
-			if (_layoutPanel == null || !_layoutPanel.FillsHeight)
+			if (_toolsLayoutPanel == null || !_toolsLayoutPanel.FillsHeight)
 				GUILayout.FlexibleSpace();
-			DrawPreviewSlider();
-			DrawBakeControls();
+			GUILayout.EndVertical();
+
+			IMGUIUtils.DrawTooltip(_toolsWindowRect, 200);
+			_toolsWindowRect = IMGUIUtils.DragResizeEatWindow(id, _toolsWindowRect);
+		}
+
+		/// Where the tools window first appears: right of the main window, or left of it when that runs off screen.
+		private static Rect SpawnBeside(Rect main, float width, float height)
+		{
+			const float gap = 5f;
+			float x = main.xMax + gap;
+			if (x + width > Screen.width)
+				x = main.x - width - gap;
+			x = Mathf.Clamp(x, 0f, Mathf.Max(0f, Screen.width - width));
+			float y = Mathf.Clamp(main.y, 0f, Mathf.Max(0f, Screen.height - height));
+			return new Rect(x, y, width, height);
 		}
 
 		private void DrawPreviewSlider()
@@ -387,20 +436,21 @@ namespace BlendShapeEditor
 
 		private void DrawBrushControls()
 		{
-			// Brush hotkeys are skipped while configuring the mirror: they share keys with the plane gizmo's
-			// Translate/Rotate, and the first Hotkey() check to see a press consumes it.
+			// While a panel has the viewport these controls are drawn with their hotkeys suspended (see DrawShapeTab):
+			// e.g. the brush keys share keys with the mirror plane gizmo's Translate/Rotate, and the first Hotkey()
+			// check to see a press consumes it.
 			if (!_showAdvancedBrushes)
 			{
 				GUILayout.BeginHorizontal();
 				Color guic = GUI.color;
 				GUI.color = BSE.BrushColorMove.Value;
-				if ((ActivePanel == null && Hotkey(BSE.KeyBrushMove)) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Move, new GUIContent(string.Format(i18n.MoveToolLabelFmt, BSE.KeyBrushMove.S()), string.Format(i18n.MoveToolTooltipFmt, BSE.KeyBrushMove.S())), "Button"))
+				if (Hotkey(BSE.KeyBrushMove) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Move, new GUIContent(string.Format(i18n.MoveToolLabelFmt, BSE.KeyBrushMove.S()), string.Format(i18n.MoveToolTooltipFmt, BSE.KeyBrushMove.S())), "Button"))
 					SelectedBrushTool = BrushToolType.Move;
 				GUI.color = BSE.BrushColorSmooth.Value;
-				if ((ActivePanel == null && Hotkey(BSE.KeyBrushSmooth)) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Smooth, new GUIContent(string.Format(i18n.SmoothToolLabelFmt, BSE.KeyBrushSmooth.S()), string.Format(i18n.SmoothToolTooltipFmt, BSE.KeyBrushSmooth.S())), "Button"))
+				if (Hotkey(BSE.KeyBrushSmooth) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Smooth, new GUIContent(string.Format(i18n.SmoothToolLabelFmt, BSE.KeyBrushSmooth.S()), string.Format(i18n.SmoothToolTooltipFmt, BSE.KeyBrushSmooth.S())), "Button"))
 					SelectedBrushTool = BrushToolType.Smooth;
 				GUI.color = BSE.BrushColorInflate.Value;
-				if ((ActivePanel == null && Hotkey(BSE.KeyBrushInflate)) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Inflate, new GUIContent(string.Format(i18n.InflateToolLabelFmt, BSE.KeyBrushInflate.S()), string.Format(i18n.InflateToolTooltipFmt, BSE.KeyBrushInflate.S())), "Button"))
+				if (Hotkey(BSE.KeyBrushInflate) || GUILayout.Toggle(SelectedBrushTool == BrushToolType.Inflate, new GUIContent(string.Format(i18n.InflateToolLabelFmt, BSE.KeyBrushInflate.S()), string.Format(i18n.InflateToolTooltipFmt, BSE.KeyBrushInflate.S())), "Button"))
 					SelectedBrushTool = BrushToolType.Inflate;
 				GUI.color = guic;
 				if (GUILayout.Button(new GUIContent("▼", "Open advanced brush selection"), _smallButtonStyle, GUILayout.Width(20f)))
@@ -473,7 +523,7 @@ namespace BlendShapeEditor
 			if (Event.current.type != EventType.Layout)
 				return;
 			_layoutMode = OperationMode;
-			_layoutPanel = ActivePanel;
+			_layoutViewportPanel = Overlay?.ViewportPanel;
 		}
 
 		private OpMode _layoutMode;
@@ -483,7 +533,7 @@ namespace BlendShapeEditor
 		private void DrawGizmoModeToggle(int mode, ConfigEntry<KeyboardShortcut> key, string labelFmt)
 		{
 			bool active = GizmoModeIndex == mode && !GizmoHidden;
-			bool pressed = ActivePanel == null && Hotkey(key);
+			bool pressed = Hotkey(key);
 			if (GUILayout.Toggle(active, string.Format(labelFmt, key.S()), "Button", GUILayout.Width((_windowRect.width-10)/3-10)) != active)
 				pressed = true;
 			if (!pressed)
@@ -653,7 +703,7 @@ namespace BlendShapeEditor
 			DrawPanelToggle(Overlay?.MirrorTool);
 		}
 
-		/// A toggle per registered extension panel (see EditorExtensions), below the Mask toggle.
+		/// A toggle per registered extension panel (see EditorExtensions), below the Mask toggle in the tools window.
 		private void DrawExtensionToggles()
 		{
 			foreach (EditorPanel panel in EditorExtensions.Panels)
@@ -699,12 +749,9 @@ namespace BlendShapeEditor
 				ActivePanel = toggled ? panel : null;
 		}
 
-		private bool IsBuiltIn(EditorPanel panel) => Overlay != null && (panel == Overlay.MaskTool || panel == Overlay.MirrorTool);
-
-		/// The open extension panel, in place of the layer list and tinted like its toggle.
-		private void DrawExtensionPanel()
+		/// The open panel, tinted like its toggle.
+		private void DrawOpenPanel(EditorPanel panel)
 		{
-			EditorPanel panel = _layoutPanel;
 			Color prevBackground = GUI.backgroundColor;
 			GUI.backgroundColor = panel.Tint;
 			GUILayout.BeginVertical(GUI.skin.box);
@@ -714,13 +761,21 @@ namespace BlendShapeEditor
 			GUILayout.EndVertical();
 		}
 
-		/// The panel chosen in the window (the overlay opens and closes it, and clears it when it may not be open).
+		/// The panel chosen in the tools window (the overlay opens and closes it, and clears it when it may not be open).
 		public EditorPanel ActivePanel { get; set; }
 
 		/// The overlay this window belongs to, which is also the panels' IEditContext.
 		internal ShapePaintOverlay Overlay { get; set; }
 
-		private EditorPanel _layoutPanel;
+		/// Layout snapshots (see CaptureLayoutState): the panel that has the viewport, for the main window, and the
+		/// open panel, for the tools window.
+		private EditorPanel _layoutViewportPanel;
+		private EditorPanel _toolsLayoutPanel;
+
+		private const float ToolsWindowWidth = 320f;
+		private const float ToolsWindowHeight = 400f;
+		private Rect _toolsWindowRect;
+		private bool _toolsWindowPlaced;
 
 		private void DrawLayerPanel(DeformData data)
 		{
@@ -1089,13 +1144,15 @@ namespace BlendShapeEditor
 		}
 
 		private readonly List<KeyboardShortcut> _shortcutsUsed = new List<KeyboardShortcut>();
+		/// Set while drawing controls that are paused, so their hotkeys are off like their buttons.
+		private bool _hotkeysSuspended;
 		internal bool Hotkey(ConfigEntry<KeyboardShortcut> shortcut)
 		{
 			return Hotkey(shortcut.Value);
 		}
 		private bool Hotkey(KeyboardShortcut shortcut)
 		{
-			if (shortcut.MainKey == KeyCode.None) return false;
+			if (shortcut.MainKey == KeyCode.None || _hotkeysSuspended) return false;
 			bool down = shortcut.IsDown();
 			if (down) HotkeyUsed = true;
 

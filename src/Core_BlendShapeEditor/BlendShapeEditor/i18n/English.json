@@ -1,6 +1,7 @@
 {
   "WindowTitleFmt": "BlendShapeEditor v{0}",
   "HelpWindowTitle": "Help",
+  "ToolsWindowTitle": "BSE Tools",
   "MaterialEditorFilter": "ME-Connect",
   "MaterialEditorFilterTooltip": "Show the same renderer list as in Material Editor",
   "SelectObject": "Please select an object",
@@ -18,6 +19,7 @@
   "EnterEditMode": "Enter Edit Mode",
   "ExitEditMode": "Exit Edit Mode",
   "NoLayerWarning": "Create a layer to start sculpting",
+  "SculptingPausedFmt": "Sculpting paused: {0}",
   "ExpandExistingShapeList": "▶ Edit an existing shape",
   "CollapseExistingShapeList": "▼ Hide",
   "EditExistingShapeTooltip": "Load an existing blendshape's deltas into the editor to modify it. Exporting will update the same shape instead of creating a new one.",

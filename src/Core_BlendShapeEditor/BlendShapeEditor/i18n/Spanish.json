@@ -1,6 +1,7 @@
 {
   "WindowTitleFmt": "BlendShapeEditor v{0}",
   "HelpWindowTitle": "Ayuda",
+  "ToolsWindowTitle": "BSE Herramientas",
   "MaterialEditorFilter": "Conectar-ME",
   "MaterialEditorFilterTooltip": "Mostrar la misma lista de Renderers que en Material Editor",
   "SelectObject": "Por favor, selecciona un objeto",
@@ -18,6 +19,7 @@
   "EnterEditMode": "Entrar en Modo Edición",
   "ExitEditMode": "Salir del Modo Edición",
   "NoLayerWarning": "Crea una capa para comenzar a esculpir",
+  "SculptingPausedFmt": "Esculpido en pausa: {0}",
   "ExpandExistingShapeList": "▶ Editar una forma existente",
   "CollapseExistingShapeList": "▼ Ocultar",
   "EditExistingShapeTooltip": "Carga los deltas de una forma existente en el editor para modificarla. Al exportar se actualizará la misma forma en lugar de crear una nueva.",
