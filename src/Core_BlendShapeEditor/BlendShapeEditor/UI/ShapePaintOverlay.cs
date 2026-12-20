@@ -641,7 +641,7 @@ namespace BlendShapeEditor
 			{
 				if (!part.Deformer)
 					continue;
-				part.Deformer.RestoreEditedShapeWeight();
+				part.Deformer.StopEditingExistingShape();
 				DestroyImmediate(part.Deformer);
 			}
 			_session.Clear();

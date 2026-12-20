@@ -69,24 +69,22 @@ namespace BlendShapeEditor
 		
 		internal List<string> ExistingBlendShapeNames = new List<string>();
 
+		/// Index of the shape imported via ImportBlendShapeAsLayer. Its SMR weight is left untouched (so the game,
+		/// BlendShapeCreator, etc. keep seeing the real value); instead DoDeformation leaves it out of the base pose,
+		/// since the imported layer already carries it.
 		private int _editingExistingShapeIndex = -1;
-		private float _editingExistingShapeSavedWeight;
 
-		/// Weight (0-100) the game is currently trying to apply to the shape being edited,
-		/// sampled each frame before it's zeroed out to avoid double-applying the shape.
+		/// Weight (0-100) the SMR currently has for the shape being edited, sampled each frame.
 		public float LiveExternalWeight { get; private set; }
 
 		/// When true, PreviewMultiplier is driven from LiveExternalWeight instead of being set
 		/// externally. Applied in the same LateUpdate pass as DoDeformation to avoid a 1-frame lag.
 		public bool SyncPreviewWithLiveWeight { get; set; }
 
-		/// Restores the SMR's weight for the blendshape most recently imported via
-		/// ImportBlendShapeAsLayer, if any. Safe to call unconditionally (no-op otherwise).
-		public void RestoreEditedShapeWeight()
+		/// Ends editing of the blendshape imported via ImportBlendShapeAsLayer, if any.
+		/// Safe to call unconditionally (no-op otherwise).
+		public void StopEditingExistingShape()
 		{
-			if (_editingExistingShapeIndex < 0 || !_smr)
-				return;
-			_smr.SetBlendShapeWeight(_editingExistingShapeIndex, _editingExistingShapeSavedWeight);
 			_editingExistingShapeIndex = -1;
 			LiveExternalWeight = 0f;
 		}
@@ -239,14 +237,11 @@ namespace BlendShapeEditor
 			var layer = new DeformLayer(shapeName, vertexCount) { Weight = 1f };
 			deltaVerts.CopyTo(layer.Deltas, 0);
 
-			// The SMR still has this shape applied at whatever weight it was set to; leaving it
-			// active would double-apply the shape (once by skinning, once by our imported layer).
-			// Zero it out here and restore it in RestoreEditedShapeWeight() once editing ends.
-			_editingExistingShapeSavedWeight = _smr.GetBlendShapeWeight(shapeIndex);
-			_smr.SetBlendShapeWeight(shapeIndex, 0f);
+			// The imported layer now carries this shape, so DoDeformation excludes it from the base pose
+			// to avoid double-applying it. The SMR's weight itself stays as-is.
 			_editingExistingShapeIndex = shapeIndex;
 			// Seed before the first LateUpdate runs.
-			LiveExternalWeight = _editingExistingShapeSavedWeight;
+			LiveExternalWeight = _smr.GetBlendShapeWeight(shapeIndex);
 
 			return layer;
 		}
@@ -359,13 +354,10 @@ namespace BlendShapeEditor
 
 		private void LateUpdate()
 		{
-			// Nothing stops the game (PoseController, animations, character reload, etc.) from
-			// raising this back up mid-edit, so re-force it to 0 every frame while we're editing it.
-			// Sample before zeroing so sync uses the freshest value, same LateUpdate pass as DoDeformation.
+			// Sampled in the same LateUpdate pass as DoDeformation so sync has no 1-frame lag.
 			if (_editingExistingShapeIndex >= 0 && _smr)
 			{
 				LiveExternalWeight = _smr.GetBlendShapeWeight(_editingExistingShapeIndex);
-				_smr.SetBlendShapeWeight(_editingExistingShapeIndex, 0f);
 				if (SyncPreviewWithLiveWeight)
 					PreviewMultiplier = Mathf.Clamp01(LiveExternalWeight / 100f);
 			}
@@ -445,7 +437,15 @@ namespace BlendShapeEditor
 					bool smrWasDisabled = !_smr.enabled;
 					if (smrWasDisabled)
 						_smr.enabled = true;
+					// Leave the edited shape out of the bake only (the imported layer carries it); restored right
+					// after, so nobody else ever observes the 0.
+					int excluded = _editingExistingShapeIndex;
+					float excludedWeight = excluded >= 0 ? _smr.GetBlendShapeWeight(excluded) : 0f;
+					if (excluded >= 0)
+						_smr.SetBlendShapeWeight(excluded, 0f);
 					_smr.BakeMesh(_displayMesh);
+					if (excluded >= 0)
+						_smr.SetBlendShapeWeight(excluded, excludedWeight);
 					if (smrWasDisabled)
 						_smr.enabled = false;
 					// The bake replaced the mesh's vertices with the un-deformed pose; they have to go back in below.
@@ -588,7 +588,8 @@ namespace BlendShapeEditor
 				var anyBlendActive = false;
 				for (var j = 0; j < _blendShapeCount; j++)
 				{
-					float bsWeight = _smr.GetBlendShapeWeight(j) / 100f;
+					// The edited shape is carried by the imported layer, so it's left out of the base pose.
+					float bsWeight = j == _editingExistingShapeIndex ? 0f : _smr.GetBlendShapeWeight(j) / 100f;
 					_bsWeightsCache[j] = bsWeight;
 					if (Mathf.Abs(bsWeight) > 1E-05f)
 						anyBlendActive = true;
