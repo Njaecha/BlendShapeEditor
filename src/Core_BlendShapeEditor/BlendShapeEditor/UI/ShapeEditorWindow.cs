@@ -464,7 +464,8 @@ namespace BlendShapeEditor
 				string[] brushNames = {
 					"Move", "Smooth", "Inflate", "Draw", "DrawS",
 					"Blob", "Clay", "ClStrp", "ClThmb",
-					"Crease", "Layer", "Fill", "Flatten", "Move2D"
+					"Crease", "Layer", "Fill", "Flatten", "Move2D",
+					"LSmooth"
 				};
 				int selected = (int)SelectedBrushTool;
 				int newSelected = GUILayout.SelectionGrid(selected, brushNames, 4);
@@ -1354,7 +1355,10 @@ namespace BlendShapeEditor
 			Layer,
 			Fill,
 			Flatten,
-			Move2D
+			Move2D,
+			/// The original Smooth: averages only the active layer's displacement, so it softens your own strokes
+			/// (and over repeated strokes undoes them) without touching the base mesh.
+			LayerSmooth
 		}
 
 		public enum VertexDisplayType

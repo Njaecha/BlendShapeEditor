@@ -370,6 +370,8 @@ namespace BlendShapeEditor
 				_move2DTool = new MoveTool();
 			if (_smoothTool == null)
 				_smoothTool = new SmoothTool();
+			if (_surfaceSmoothTool == null)
+				_surfaceSmoothTool = new SurfaceSmoothTool();
 			if (_inflateTool == null)
 				_inflateTool = new InflateTool();
 			// TODO Add ifs, also fuck this shit, use fucking Activator.CreateInstance next time on a single field
@@ -1365,8 +1367,7 @@ namespace BlendShapeEditor
 			Vector3[] cachedNormals = _session.Normals;
 			bool shouldSmooth = e.shift && _isBrushing;
 			float direction = e.control ? -1f : 1f;
-			IDeformTool smoothTool = _smoothTool;
-			IDeformTool activeTool = shouldSmooth ? smoothTool : GetActiveBrushTool();
+			IDeformTool activeTool = shouldSmooth ? _surfaceSmoothTool : GetActiveBrushTool();
 			if (activeTool == null) return;
 
 			if (!(activeTool is MoveTool))
@@ -1884,7 +1885,8 @@ namespace BlendShapeEditor
 			{
 				case ShapeEditorWindow.BrushToolType.Move:       return _moveTool;
 				case ShapeEditorWindow.BrushToolType.Move2D:     return _move2DTool;
-				case ShapeEditorWindow.BrushToolType.Smooth:     return _smoothTool;
+				case ShapeEditorWindow.BrushToolType.Smooth:     return _surfaceSmoothTool;
+				case ShapeEditorWindow.BrushToolType.LayerSmooth: return _smoothTool;
 				case ShapeEditorWindow.BrushToolType.Inflate:    return _inflateTool;
 				case ShapeEditorWindow.BrushToolType.Draw:       return _drawTool;
 				case ShapeEditorWindow.BrushToolType.DrawSharp:  return _drawSharpTool;
@@ -1984,6 +1986,7 @@ namespace BlendShapeEditor
 				case ShapeEditorWindow.BrushToolType.Move:       col = BSE.BrushColorMove.Value; break;
 				case ShapeEditorWindow.BrushToolType.Move2D:     col = BSE.BrushColorMove.Value; break;
 				case ShapeEditorWindow.BrushToolType.Smooth:     col = BSE.BrushColorSmooth.Value; break;
+				case ShapeEditorWindow.BrushToolType.LayerSmooth: col = BSE.BrushColorSmooth.Value; break;
 				case ShapeEditorWindow.BrushToolType.Inflate:    col = BSE.BrushColorInflate.Value; break;
 				// Can't be fucked to add colors for these
 				/*case ShapeEditorWindow.BrushToolType.Draw:       col = BSE.BrushColorDraw.Value; break;
@@ -2715,7 +2718,9 @@ namespace BlendShapeEditor
 		private MoveTool _move2DTool;
 		private Ray _moveGrabRay;
 		private bool _hasProjectedHit;
+		/// Layer Smooth brush; also owns the mesh adjacency every other tool uses.
 		private SmoothTool _smoothTool;
+		private SurfaceSmoothTool _surfaceSmoothTool;
 		private InflateTool _inflateTool;
 		private DrawTool _drawTool;
 		private DrawSharpTool _drawSharpTool;

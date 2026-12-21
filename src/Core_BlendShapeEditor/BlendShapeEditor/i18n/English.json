@@ -70,7 +70,7 @@
   "MoveToolLabelFmt": "Move [{0}]",
   "MoveToolTooltipFmt": "Click to drag vertices in the direction of the mouse. [{0}]",
   "SmoothToolLabelFmt": "Smooth [{0}]",
-  "SmoothToolTooltipFmt": "Click to level the surface under the brush. [{0}]",
+  "SmoothToolTooltipFmt": "Click to smooth out bumps and ripples under the brush while keeping the surface's overall shape. [{0}]",
   "InflateToolLabelFmt": "Inflate [{0}]",
   "InflateToolTooltipFmt": "Click to move vertices outwards. Hold [Ctrl] to deflate. [{0}]",
 

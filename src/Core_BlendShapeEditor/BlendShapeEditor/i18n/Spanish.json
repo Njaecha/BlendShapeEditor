@@ -70,7 +70,7 @@
   "MoveToolLabelFmt": "Mover [{0}]",
   "MoveToolTooltipFmt": "Haz clic para arrastrar vértices en la dirección del mouse. [{0}]",
   "SmoothToolLabelFmt": "Suavizar [{0}]",
-  "SmoothToolTooltipFmt": "Haz clic para suavizar la superficie bajo el pincel. [{0}]",
+  "SmoothToolTooltipFmt": "Haz clic para alisar bultos y ondulaciones bajo el pincel conservando la forma general de la superficie. [{0}]",
   "InflateToolLabelFmt": "Inflar [{0}]",
   "InflateToolTooltipFmt": "Haz clic para mover vértices hacia afuera. Mantén [Ctrl] para encoger. [{0}]",
 

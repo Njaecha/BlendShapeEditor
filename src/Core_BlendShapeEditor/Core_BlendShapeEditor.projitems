@@ -26,6 +26,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Brush\Tools\LayerTool.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Brush\Tools\MoveTool.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Brush\Tools\SmoothTool.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\Brush\Tools\SurfaceSmoothTool.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\BlendShapeCreatorBridge.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\BlendShapeEditorCharaController.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)BlendShapeEditor\BlendShapeEditorSceneController.cs" />
